@@ -1,14 +1,17 @@
-﻿import "dotenv/config";
+import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import OpenAI from "openai";
 import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
 
 app.use(cors({ origin: ["http://localhost:5173", "http://127.0.0.1:5173"] }));
 app.use(express.json({ limit: "1mb" }));
+app.use("/generated-assets", express.static(path.resolve("generated-assets")));
 
 const apiKey = process.env.API_KEY;
 const baseURL = process.env.API_BASE_URL;
@@ -89,6 +92,66 @@ const specialists = [
   },
 ];
 
+app.post("/api/creative/generate", async (req, res) => {
+  const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+  const requestedSize = req.body?.size;
+  const allowedSizes = ["1024x1024", "1536x1024", "1024x1536"];
+  const size = allowedSizes.includes(requestedSize) ? requestedSize : "1024x1024";
+
+  if (prompt.length < 20 || prompt.length > 3000) {
+    return res.status(400).json({
+      error: "Your creative brief must contain between 20 and 3000 characters.",
+    });
+  }
+
+  if (!ai) {
+    return res.status(503).json({
+      error: "AI is not configured. Check your server .env settings.",
+    });
+  }
+
+  try {
+    const result = await ai.images.generate({
+      model: "auto",
+      prompt,
+      size,
+      n: 1,
+    });
+
+    const imageData = result.data?.[0]?.b64_json;
+
+    if (!imageData) {
+      return res.status(502).json({
+        error: "The image provider did not return image data. Try again or check provider support.",
+      });
+    }
+
+    const filename = `${randomUUID()}.png`;
+    const generatedDir = path.resolve("generated-assets");
+
+    await mkdir(generatedDir, { recursive: true });
+    await writeFile(
+      path.join(generatedDir, filename),
+      Buffer.from(imageData, "base64")
+    );
+
+    return res.json({
+      success: true,
+      asset: {
+        id: filename.replace(".png", ""),
+        url: `/generated-assets/${filename}`,
+        prompt,
+        size,
+        createdAt: new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error("Creative image generation failed:", error);
+    return res.status(502).json({
+      error: error instanceof Error ? error.message : "Image generation failed.",
+    });
+  }
+});
 app.post("/api/missions/stream", async (req, res) => {
   const { businessName, industry, location, audience, language, objective, budget, website } = req.body || {};
 

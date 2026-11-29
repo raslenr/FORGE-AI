@@ -1,8 +1,8 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import {
   Activity, ArrowRight, BarChart3, Bell, BookOpen, Bot, CalendarDays,
   CheckCircle2, ChevronDown, Circle, Copy,
-  FileText, Globe2, LayoutDashboard, Loader2, Menu, Megaphone,
+  FileText, Globe2, ImagePlus, Download, LayoutDashboard, Loader2, Menu, Megaphone,
   MessageSquare, Plus, Rocket, Settings, ShieldCheck,
   Sparkles, Target, Users, WandSparkles, X
 } from "lucide-react";
@@ -19,6 +19,13 @@ type Agent = {
   output?: string;
 };
 
+type CreativeAsset = {
+  id: string;
+  url: string;
+  prompt: string;
+  size: string;
+  createdAt: string;
+};
 const initialAgents: Agent[] = [
   { id: "cmo", name: "Chief Marketing Officer", short: "CMO", description: "Strategy & coordination", status: "pending" },
   { id: "market-intelligence", name: "Market Intelligence Specialist", short: "MI", description: "Market & competitors", status: "pending" },
@@ -61,6 +68,11 @@ function App() {
   const [error, setError] = useState("");
   const [selectedOutput, setSelectedOutput] = useState<string | null>(null);
   const [completedCount, setCompletedCount] = useState(0);
+  const [creativePrompt, setCreativePrompt] = useState("");
+  const [creativeFormat, setCreativeFormat] = useState("Square");
+  const [creativeBusy, setCreativeBusy] = useState(false);
+  const [creativeError, setCreativeError] = useState("");
+  const [creativeAssets, setCreativeAssets] = useState<CreativeAsset[]>([]);
 
   const updateAgent = (id: string, changes: Partial<Agent>) => {
     setAgents((current) =>
@@ -116,61 +128,68 @@ function App() {
           if (!eventLine || !dataLine) continue;
 
           const eventName = eventLine.slice(6).trim();
-          let data: Record<string, any>;
+          let data: Record<string, unknown>;
           try {
-            data = JSON.parse(dataLine.slice(5).trim());
+            const parsed: unknown = JSON.parse(dataLine.slice(5).trim());
+            if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) continue;
+            data = parsed as Record<string, unknown>;
           } catch {
             continue;
           }
 
+          const getString = (key: string, fallback = ""): string => {
+            const value = data[key];
+            return typeof value === "string" ? value : fallback;
+          };
+
           if (eventName === "mission_started") {
-            setMissionId(data.missionId || "");
-            setMissionMessage(data.message || "Mission started.");
+            setMissionId(getString("missionId"));
+            setMissionMessage(getString("message", "Mission started."));
           }
 
           if (eventName === "agent_started") {
-            const match = initialAgents.find((agent) => agent.id === data.id);
+            const match = initialAgents.find((agent) => agent.id === getString("id"));
             if (match) {
-              updateAgent(data.id, { status: "working" });
-              setSelectedOutput(data.id);
-              setMissionMessage(`${data.name} is working...`);
+              updateAgent(getString("id"), { status: "working" });
+              setSelectedOutput(getString("id"));
+              setMissionMessage(`${getString("name")} is working...`);
             }
           }
 
           if (eventName === "agent_completed") {
-            updateAgent(data.id, { status: "completed", output: data.output });
+            updateAgent(getString("id"), { status: "completed", output: getString("output") });
             setCompletedCount((count) => count + 1);
-            if (data.id === "auditor") setAudit(data.output || "");
-            setMissionMessage(`${data.name} completed its work.`);
+            if (getString("id") === "auditor") setAudit(getString("output") || "");
+            setMissionMessage(`${getString("name")} completed its work.`);
           }
 
           if (eventName === "revision_started") {
-            const target = initialAgents.find((agent) => agent.name === data.agent);
+            const target = initialAgents.find((agent) => agent.name === getString("agent"));
             if (target) updateAgent(target.id, { status: "revision" });
-            setMissionMessage(data.message || "Auditor requested a revision.");
+            setMissionMessage(getString("message", "Auditor requested a revision."));
           }
 
           if (eventName === "revision_completed") {
-            const target = initialAgents.find((agent) => agent.name === data.agent);
-            if (target) updateAgent(target.id, { status: "completed", output: data.output });
-            setMissionMessage(`${data.agent} delivered its revision.`);
+            const target = initialAgents.find((agent) => agent.name === getString("agent"));
+            if (target) updateAgent(target.id, { status: "completed", output: getString("output") });
+            setMissionMessage(`${getString("agent")} delivered its revision.`);
           }
 
           if (eventName === "final_report_started") {
-            setMissionMessage(data.message || "Preparing the final report...");
+            setMissionMessage(getString("message", "Preparing the final report..."));
           }
 
           if (eventName === "mission_completed") {
-            setReport(data.report || "");
-            setAudit(data.audit || "");
-            setMissionId(data.missionId || "");
+            setReport(getString("report"));
+            setAudit(getString("audit"));
+            setMissionId(getString("missionId"));
             setMissionMessage("Your marketing mission is complete.");
             setCompletedCount(8);
             setActivePage("Missions");
           }
 
           if (eventName === "mission_error") {
-            throw new Error(data.message || "The mission failed.");
+            throw new Error(getString("message", "The mission failed."));
           }
         }
       }
@@ -186,6 +205,53 @@ function App() {
     }
   };
 
+  const generateCreative = async () => {
+    if (creativeBusy) return;
+
+    if (creativePrompt.trim().length < 20) {
+      setCreativeError("Please write a creative brief with at least 20 characters.");
+      return;
+    }
+
+    setCreativeBusy(true);
+    setCreativeError("");
+
+    const sizes: Record<string, string> = {
+      Square: "1024x1024",
+      Landscape: "1536x1024",
+      Portrait: "1024x1536",
+    };
+
+    try {
+      const response = await fetch("/api/creative/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: creativePrompt.trim(),
+          size: sizes[creativeFormat] || "1024x1024",
+        }),
+      });
+
+      const payload = await response.json();
+
+      if (!response.ok) {
+        throw new Error(payload.error || `Image generation failed (${response.status}).`);
+      }
+
+      const asset: CreativeAsset = {
+        ...payload.asset,
+        url: `http://${window.location.hostname}:3001${payload.asset.url}`,
+      };
+
+      setCreativeAssets((current) => [asset, ...current]);
+    } catch (err) {
+      setCreativeError(
+        err instanceof Error ? err.message : "Something went wrong during image generation."
+      );
+    } finally {
+      setCreativeBusy(false);
+    }
+  };
   const copyText = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -367,6 +433,112 @@ function App() {
                 </section>
               )}
             </>
+          ) : activePage === "Content Studio" ? (
+            <div className="studio-page">
+              <section className="studio-hero">
+                <div>
+                  <div className="eyebrow"><Sparkles size={14} /> AI-POWERED CREATIVE PRODUCTION</div>
+                  <h1>Bring your next big idea to life.</h1>
+                  <p>Create original campaign visuals, social media graphics and advertising concepts with AI.</p>
+                </div>
+                <div className="studio-hero-icon"><ImagePlus size={30} /></div>
+              </section>
+
+              <div className="studio-layout">
+                <section className="panel studio-editor">
+                  <div className="panel-heading">
+                    <div>
+                      <div className="section-kicker">CREATIVE WORKSPACE</div>
+                      <h2>Create a new visual</h2>
+                      <p>Describe what you want. Your AI creative engine will generate it.</p>
+                    </div>
+                    <div className="heading-icon"><WandSparkles size={20} /></div>
+                  </div>
+
+                  <form onSubmit={(event) => { event.preventDefault(); void generateCreative(); }}>
+                    <label className="field studio-brief">
+                      <span>Creative brief <b>*</b></span>
+                      <textarea
+                        value={creativePrompt}
+                        onChange={(event) => setCreativePrompt(event.target.value)}
+                        placeholder="Describe your visual. Example: A premium summer campaign for a modern Tunisian coffee shop, warm Mediterranean sunlight, elegant iced coffee photography, deep navy and cream art direction..."
+                        rows={7}
+                        maxLength={3000}
+                        disabled={creativeBusy}
+                        required
+                      />
+                      <small>{creativePrompt.length}/3000 characters · Be specific about style, subject and mood.</small>
+                    </label>
+
+                    <div className="studio-format">
+                      <div className="field">
+                        <span>Canvas format</span>
+                        <select value={creativeFormat} onChange={(event) => setCreativeFormat(event.target.value)} disabled={creativeBusy}>
+                          <option>Square</option>
+                          <option>Landscape</option>
+                          <option>Portrait</option>
+                        </select>
+                      </div>
+                      <div className="format-hint">
+                        <strong>{creativeFormat === "Square" ? "1:1" : creativeFormat === "Landscape" ? "3:2" : "2:3"}</strong>
+                        <span>{creativeFormat === "Square" ? "Social posts" : creativeFormat === "Landscape" ? "Websites & banners" : "Stories & vertical ads"}</span>
+                      </div>
+                    </div>
+
+                    {creativeError && <div className="error-banner"><X size={16} />{creativeError}</div>}
+
+                    <button className="primary-button studio-generate" type="submit" disabled={creativeBusy || creativePrompt.trim().length < 20}>
+                      {creativeBusy ? <><Loader2 className="spin" size={17} /> Creating your visual...</> : <><Sparkles size={17} /> Generate visual <ArrowRight size={16} /></>}
+                    </button>
+                    <p className="studio-disclaimer">AI-generated concepts may need final typography or logo refinement before commercial use. Nothing is published automatically.</p>
+                  </form>
+                </section>
+
+                <section className="panel studio-gallery">
+                  <div className="panel-heading">
+                    <div>
+                      <div className="section-kicker">YOUR CREATIVE LIBRARY</div>
+                      <h2>Generated visuals</h2>
+                      <p>Your creations from this session.</p>
+                    </div>
+                    <span className="team-count">{creativeAssets.length} ASSETS</span>
+                  </div>
+
+                  {creativeBusy && (
+                    <div className="studio-generating">
+                      <div className="studio-loader"><Loader2 className="spin" size={25} /></div>
+                      <strong>Your visual is being created</strong>
+                      <span>The AI image engine is working. This can take a little while.</span>
+                    </div>
+                  )}
+
+                  {creativeAssets.length > 0 ? (
+                    <div className="studio-asset-grid">
+                      {creativeAssets.map((asset) => (
+                        <article className="studio-asset" key={asset.id}>
+                          <a href={asset.url} target="_blank" rel="noreferrer" className="studio-image-link">
+                            <img src={asset.url} alt="AI-generated creative visual" />
+                          </a>
+                          <div className="studio-asset-info">
+                            <div><strong>{asset.size}</strong><span>{new Date(asset.createdAt).toLocaleString()}</span></div>
+                            <a className="secondary-button studio-download" href={asset.url} download={`forge-creative-${asset.id}.png`}>
+                              <Download size={14} /> Download
+                            </a>
+                          </div>
+                          <p>{asset.prompt}</p>
+                        </article>
+                      ))}
+                    </div>
+                  ) : !creativeBusy ? (
+                    <div className="studio-empty">
+                      <div className="studio-empty-icon"><ImagePlus size={26} /></div>
+                      <strong>Your creative library starts here.</strong>
+                      <span>Generate your first visual and it will appear in this space.</span>
+                    </div>
+                  ) : null}
+                </section>
+              </div>
+            </div>
           ) : (
             <section className="coming-soon">
               <div className="coming-icon"><Sparkles size={28} /></div>
@@ -383,4 +555,3 @@ function App() {
 }
 
 export default App;
-
