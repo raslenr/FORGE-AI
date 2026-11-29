@@ -1,4 +1,4 @@
-﻿import "dotenv/config";
+import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import OpenAI from "openai";
@@ -347,69 +347,6 @@ The authoritative mission date is ${context.missionDate}. Collaborate with the C
 
     if (disconnected) return;
 
-    // Creative Director deliverables become actual generated campaign assets.
-    send("creative_production_started", {
-      message: "Creative production has started.",
-      plannedAssets: 2,
-    });
-
-    const brandOutput = outputs.find(x => x.agent === "brand-strategist")?.output || "";
-    const creativeOutput = outputs.find(x => x.agent === "creative-director")?.output || "";
-    const socialOutput = outputs.find(x => x.agent === "social-media")?.output || "";
-
-    const creativeTasks = [
-      {
-        category: "campaign-hero",
-        size: "1536x1024",
-        prompt: `Create a premium, photorealistic advertising campaign hero image for ${context.businessName}, a ${context.industry} business in ${context.location}. Target audience: ${context.audience}. Business objective: ${context.objective}. Brand strategy: ${brandOutput.slice(0, 3500)}. Creative direction: ${creativeOutput.slice(0, 3500)}. Produce a distinctive, commercially polished campaign photograph with excellent art direction, composition, lighting and authentic details appropriate to the business and its market. Respect the brand personality and visual direction. No readable text, no fake logos, no watermarks, no fabricated product claims.`
-      },
-      {
-        category: "social-post",
-        size: "1024x1024",
-        prompt: `Create a premium social media campaign image for ${context.businessName}, a ${context.industry} business in ${context.location}. Target audience: ${context.audience}. Brand strategy: ${brandOutput.slice(0, 2500)}. Creative direction: ${creativeOutput.slice(0, 2500)}. Social strategy: ${socialOutput.slice(0, 2500)}. Create a visually striking, platform-ready square creative with a clear focal point, professional commercial photography and a distinctive brand mood. No readable text, no fake logos, no watermarks.`
-      }
-    ];
-
-    for (const task of creativeTasks) {
-      if (disconnected) return;
-
-      send("asset_started", {
-        category: task.category,
-        message: `Generating ${task.category.replace("-", " ")}.`,
-      });
-
-      try {
-        const asset = await generateAndSaveCreative(
-          ai!,
-          task.prompt,
-          task.category,
-          task.size
-        );
-
-        assets.push(asset);
-
-        send("asset_completed", {
-          asset,
-          completedAssets: assets.length,
-          plannedAssets: creativeTasks.length,
-        });
-      } catch (error) {
-        console.error(`Creative production failed (${task.category}):`, error);
-
-        send("asset_error", {
-          category: task.category,
-          message: error instanceof Error ? error.message : "Asset generation failed.",
-        });
-      }
-    }
-
-    send("creative_production_completed", {
-      generatedAssets: assets.length,
-      plannedAssets: creativeTasks.length,
-    });
-
-    if (disconnected) return;
-
     send("agent_started", { id: "auditor", name: "Growth Analyst & Auditor" });
     updateAssignment("auditor", { status: "working", startedAt: new Date().toISOString() });
     await store.update("missions", missionId, { assignments });
@@ -535,6 +472,70 @@ Respond in ${context.language}.
     });
 
     if (disconnected) return;
+    // Creative Director deliverables become actual generated campaign assets.
+    send("creative_production_started", {
+      message: "Creative production has started.",
+      plannedAssets: 2,
+    });
+
+    const brandOutput = outputs.find(x => x.agent === "brand-strategist")?.output || "";
+    const creativeOutput = outputs.find(x => x.agent === "creative-director")?.output || "";
+    const socialOutput = outputs.find(x => x.agent === "social-media")?.output || "";
+
+    const creativeTasks = [
+      {
+        category: "campaign-hero",
+        size: "1536x1024",
+        prompt: `Create a premium, photorealistic advertising campaign hero image for ${context.businessName}, a ${context.industry} business in ${context.location}. Target audience: ${context.audience}. Business objective: ${context.objective}. Brand strategy: ${brandOutput.slice(0, 3500)}. Creative direction: ${creativeOutput.slice(0, 3500)}. Produce a distinctive, commercially polished campaign photograph with excellent art direction, composition, lighting and authentic details appropriate to the business and its market. Respect the brand personality and visual direction. No readable text, no fake logos, no watermarks, no fabricated product claims.`
+      },
+      {
+        category: "social-post",
+        size: "1024x1024",
+        prompt: `Create a premium social media campaign image for ${context.businessName}, a ${context.industry} business in ${context.location}. Target audience: ${context.audience}. Brand strategy: ${brandOutput.slice(0, 2500)}. Creative direction: ${creativeOutput.slice(0, 2500)}. Social strategy: ${socialOutput.slice(0, 2500)}. Create a visually striking, platform-ready square creative with a clear focal point, professional commercial photography and a distinctive brand mood. No readable text, no fake logos, no watermarks.`
+      }
+    ];
+
+    for (const task of creativeTasks) {
+      if (disconnected) return;
+
+      send("asset_started", {
+        category: task.category,
+        message: `Generating ${task.category.replace("-", " ")}.`,
+      });
+
+      try {
+        const asset = await generateAndSaveCreative(
+          ai!,
+          task.prompt,
+          task.category,
+          task.size
+        );
+
+        assets.push(asset);
+
+        send("asset_completed", {
+          asset,
+          completedAssets: assets.length,
+          plannedAssets: creativeTasks.length,
+        });
+      } catch (error) {
+        console.error(`Creative production failed (${task.category}):`, error);
+
+        send("asset_error", {
+          category: task.category,
+          message: error instanceof Error ? error.message : "Asset generation failed.",
+        });
+      }
+    }
+
+    send("creative_production_completed", {
+      generatedAssets: assets.length,
+      plannedAssets: creativeTasks.length,
+    });
+
+    if (disconnected) return;
+
+
     send("final_report_started", { message: "CMO is consolidating the department's work." });
 
     const finalReport = await askAI(
@@ -592,7 +593,20 @@ STRICT REPORTING RULES: use only supplied business facts. Never invent business 
   }
 });
 
-app.listen(PORT, "127.0.0.1", () => {
+app.use(express.static(path.resolve("dist")));
+
+app.use((req, res, next) => {
+  if (
+    req.method !== "GET" ||
+    req.path.startsWith("/api/") ||
+    req.path.startsWith("/generated-assets/")
+  ) {
+    return next();
+  }
+
+  res.sendFile(path.resolve("dist/index.html"));
+});
+app.listen(PORT, "0.0.0.0", () => {
   console.log(`FORGE AI backend running at http://127.0.0.1:${PORT}`);
   console.log(`AI configured: ${Boolean(ai)} | Model: ${model}`);
 });

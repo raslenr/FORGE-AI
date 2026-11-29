@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+﻿import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity, ArrowRight, BarChart3, Bell, BookOpen, Bot, CalendarDays,
   CheckCircle2, ChevronDown, Circle,   Copy, Download, FileText,
@@ -32,7 +32,7 @@ const navigation = [
 const translations = {
   English: { overview: "Overview", missions: "Missions", brand: "Brand Center", content: "Content Studio", calendar: "Marketing Calendar", advertising: "Advertising", analytics: "Analytics", reports: "Reports", settings: "Settings", newMission: "New mission" },
   French: { overview: "Vue d'ensemble", missions: "Missions", brand: "Centre de marque", content: "Studio de contenu", calendar: "Calendrier marketing", advertising: "Publicite", analytics: "Analytiques", reports: "Rapports", settings: "Parametres", newMission: "Nouvelle mission" },
-  Arabic: { overview: "نظرة عامة", missions: "المهمات", brand: "مركز العلامة", content: "استوديو المحتوى", calendar: "تقويم التسويق", advertising: "الإعلانات", analytics: "التحليلات", reports: "التقارير", settings: "الإعدادات", newMission: "مهمة جديدة" },
+  Arabic: { overview: "Ù†Ø¸Ø±Ø© Ø¹Ø§Ù…Ø©", missions: "Ø§Ù„Ù…Ù‡Ù…Ø§Øª", brand: "Ù…Ø±ÙƒØ² Ø§Ù„Ø¹Ù„Ø§Ù…Ø©", content: "Ø§Ø³ØªÙˆØ¯ÙŠÙˆ Ø§Ù„Ù…Ø­ØªÙˆÙ‰", calendar: "ØªÙ‚ÙˆÙŠÙ… Ø§Ù„ØªØ³ÙˆÙŠÙ‚", advertising: "Ø§Ù„Ø¥Ø¹Ù„Ø§Ù†Ø§Øª", analytics: "Ø§Ù„ØªØ­Ù„ÙŠÙ„Ø§Øª", reports: "Ø§Ù„ØªÙ‚Ø§Ø±ÙŠØ±", settings: "Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª", newMission: "Ù…Ù‡Ù…Ø© Ø¬Ø¯ÙŠØ¯Ø©" },
 };
 
 async function api<T = unknown>(url: string, options?: RequestInit): Promise<T> {
@@ -60,25 +60,99 @@ function BrandCenter({ notify }: { notify: (text: string) => void }) {
 function ContentStudio({ language, notify }: { language: keyof typeof translations; notify: (text: string) => void }) {
   const [items, setItems] = useState<RecordItem[]>([]);
   const [form, setForm] = useState<{ contentType: string; platform: string; language: keyof typeof translations; tone: string; audience: string; objective: string; length: string; campaign: string; prompt: string }>({ contentType: "Social media post", platform: "General", language, tone: "Professional", audience: "", objective: "", length: "Medium", campaign: "", prompt: "" });
-  const [generated, setGenerated] = useState(""); const [busy, setBusy] = useState(false); const [query, setQuery] = useState(""); const [error, setError] = useState("");
+  const [generated, setGenerated] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState("");
+  const [outputMode, setOutputMode] = useState<"text" | "image">("text");
   const [creativePrompt, setCreativePrompt] = useState("");
   const [creativeSize, setCreativeSize] = useState("1024x1024");
   const [creativeBusy, setCreativeBusy] = useState(false);
   const [creativeAsset, setCreativeAsset] = useState<{ url: string; id: string } | null>(null);
+
   const load = () => api<{ items: RecordItem[] }>("/api/content").then((p) => setItems(p.items)).catch(() => setItems([]));
   useEffect(() => { load(); }, []);
-  const generate = async (event: FormEvent) => { event.preventDefault(); setBusy(true); setError(""); try { const p = await api<{ content: string }>("/api/content/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) }); setGenerated(p.content); } catch (err) { setError(err instanceof Error ? err.message : "Could not generate content."); } finally { setBusy(false); } };
-  const save = async () => { if (!generated.trim()) return; try { await api("/api/content", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, content: generated, status: "Draft" }) }); notify("Content saved."); await load(); } catch (err) { setError(err instanceof Error ? err.message : "Could not save content."); } };
-  const remove = async (id: string) => { await api(`/api/content/${id}`, { method: "DELETE" }); await load(); notify("Content deleted."); };
-  const copy = async () => { await navigator.clipboard.writeText(generated); notify("Copied to clipboard."); };
+
+  const generate = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const p = await api<{ content: string }>("/api/content/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      setGenerated(p.content);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not generate content.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async () => {
+    if (!generated.trim()) return;
+    try {
+      await api("/api/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, content: generated, status: "Draft" }),
+      });
+      notify("Content saved.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save content.");
+    }
+  };
+
+  const remove = async (id: string) => {
+    try {
+      await api(`/api/content/${id}`, { method: "DELETE" });
+      await load();
+      notify("Content deleted.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete content.");
+    }
+  };
+
+  const copy = async () => {
+    await navigator.clipboard.writeText(generated);
+    notify("Copied to clipboard.");
+  };
+
   const generateImage = async (event: FormEvent) => {
     event.preventDefault();
-    if (creativePrompt.trim().length < 20) { setError("The image brief must contain at least 20 characters."); return; }
-    setCreativeBusy(true); setError("");
+    if (creativePrompt.trim().length < 20) {
+      setError("The image brief must contain at least 20 characters.");
+      return;
+    }
+
+    setCreativeBusy(true);
+    setError("");
+
     try {
-      const payload = await api<{ asset: { id: string; url: string } }>("/api/creative/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: creativePrompt, size: creativeSize, category: "content-studio" }) });
+      const payload = await api<{ asset: { id: string; url: string } }>("/api/creative/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: creativePrompt, size: creativeSize, category: "content-studio" }),
+      });
+
       setCreativeAsset(payload.asset);
-      await api("/api/content", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contentType: "Generated image", platform: form.platform, campaign: form.campaign, content: payload.asset.url, status: "Draft", assetId: payload.asset.id }) });
+
+      await api("/api/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contentType: "Generated image",
+          platform: form.platform,
+          campaign: form.campaign,
+          content: payload.asset.url,
+          status: "Draft",
+          assetId: payload.asset.id,
+        }),
+      });
+
       await load();
       notify("Image generated and saved to the content library.");
     } catch (err) {
@@ -87,11 +161,214 @@ function ContentStudio({ language, notify }: { language: keyof typeof translatio
       setCreativeBusy(false);
     }
   };
-  const filtered = items.filter((item) => JSON.stringify(item).toLowerCase().includes(query.toLowerCase()));
-  // Language values are constrained to the workspace's supported locales.
-  return <><PageHeader eyebrow="AI-POWERED CREATIVE PRODUCTION" title="Content Studio" subtitle="Generate, edit, organize and save marketing content." /><div className="studio-layout"><section className="panel studio-editor"><div className="panel-heading"><div><div className="section-kicker">CONTENT GENERATOR</div><h2>Create content</h2></div></div><form onSubmit={generate}><div className="form-grid"><label className="field"><span>Content type</span><select value={form.contentType} onChange={(e) => setForm({ ...form, contentType: e.target.value })}><option>Social media post</option><option>Caption</option><option>Video script</option><option>Reels concept</option><option>Advertising copy</option><option>Blog article</option><option>Product description</option><option>Email marketing</option><option>Campaign concept</option></select></label><label className="field"><span>Platform</span><input value={form.platform} onChange={(e) => setForm({ ...form, platform: e.target.value })} /></label>  <label className="field"><span>Language</span><select value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value as keyof typeof translations })}><option>English</option><option>French</option><option>Arabic</option></select></label><label className="field"><span>Tone</span><input value={form.tone} onChange={(e) => setForm({ ...form, tone: e.target.value })} /></label><label className="field"><span>Target audience</span><input value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value })} /></label><label className="field"><span>Campaign</span><input value={form.campaign} onChange={(e) => setForm({ ...form, campaign: e.target.value })} /></label><label className="field"><span>Objective</span><input value={form.objective} onChange={(e) => setForm({ ...form, objective: e.target.value })} /></label><label className="field"><span>Length</span><select value={form.length} onChange={(e) => setForm({ ...form, length: e.target.value })}><option>Short</option><option>Medium</option><option>Long</option></select></label></div><label className="field studio-brief"><span>Creative brief *</span><textarea rows={5} value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} required />  </label>{error && <div className="error-banner"><X size={16} />{error}</div>}<button className="primary-button studio-generate" disabled={busy}>{busy ? <><Loader2 className="spin" size={16} /> Generating</> : <><Sparkles size={16} /> Generate content</>}</button></form><form onSubmit={generateImage} className="image-generator"><div className="panel-heading"><div><div className="section-kicker">CREATIVE IMAGE</div><h2>Generate a visual</h2></div></div><label className="field studio-brief"><span>Image brief *</span><textarea rows={4} value={creativePrompt} onChange={(e) => setCreativePrompt(e.target.value)} required /></label><div className="studio-format"><label className="field"><span>Canvas format</span><select value={creativeSize} onChange={(e) => setCreativeSize(e.target.value)}><option value="1024x1024">Square · 1:1</option><option value="1536x1024">Landscape · 3:2</option><option value="1024x1536">Portrait · 2:3</option></select></label></div><button className="primary-button studio-generate" disabled={creativeBusy}>{creativeBusy ? <><Loader2 className="spin" size={16} /> Creating visual</> : <><ImagePlus size={16} /> Generate image</>}</button>{creativeAsset && <a className="studio-image-link" href={creativeAsset.url} target="_blank" rel="noreferrer"><img src={creativeAsset.url} alt="Generated campaign visual" /></a>}</form>{generated && <div className="generated-editor"><label className="field"><span>Generated content</span><textarea rows={12} value={generated} onChange={(e) => setGenerated(e.target.value)} /></label><div className="inline-actions"><button className="secondary-button" onClick={copy}><Copy size={14} /> Copy</button><button className="primary-button" onClick={save}><CheckCircle2 size={14} /> Save</button></div></div>}</section><section className="panel studio-gallery"><div className="panel-heading"><div><div className="section-kicker">CONTENT LIBRARY</div><h2>Saved content</h2></div></div><input className="search-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search content..." />{filtered.length ? <div className="content-list">{filtered.map((item) => <article className="content-card" key={String(item.id)}><div><strong>{String(item.contentType)}</strong><span>{String(item.platform)} · {String(item.campaign || "No campaign")}</span></div><p>{String(item.content).slice(0, 220)}</p><button className="icon-button danger" onClick={() => remove(String(item.id))} aria-label="Delete content"><Trash2 size={16} /></button></article>)}</div> : <EmptyState title="No saved content" text="Generate content and save it to build your library." />}</section></div></>;
-}
 
+  const filtered = items.filter((item) => JSON.stringify(item).toLowerCase().includes(query.toLowerCase()));
+
+  return <>
+    <PageHeader
+      eyebrow="AI-POWERED CREATIVE PRODUCTION"
+      title="Content Studio"
+      subtitle="One workspace for every idea, campaign and creative asset."
+    />
+
+    <div className="studio-layout">
+      <section className="panel studio-editor unified-studio">
+        <div className="panel-heading">
+          <div>
+            <div className="section-kicker">CREATIVE WORKSPACE</div>
+            <h2>What are we creating today?</h2>
+          </div>
+        </div>
+
+        <div className="studio-mode-switch" role="group" aria-label="Creation type">
+          <button
+            type="button"
+            className={`studio-mode-option ${outputMode === "text" ? "active" : ""}`}
+            aria-pressed={outputMode === "text"}
+            onClick={() => { setOutputMode("text"); setError(""); }}
+          >
+            <Sparkles size={17} />
+            <span>Text content</span>
+            <small>Posts, captions, articles</small>
+          </button>
+          <button
+            type="button"
+            className={`studio-mode-option ${outputMode === "image" ? "active" : ""}`}
+            aria-pressed={outputMode === "image"}
+            onClick={() => { setOutputMode("image"); setError(""); }}
+          >
+            <ImagePlus size={17} />
+            <span>Image / visual</span>
+            <small>Campaigns and creatives</small>
+          </button>
+        </div>
+
+        {outputMode === "text" ? (
+          <form onSubmit={generate} className="unified-creation-form">
+            <div className="studio-form-section">
+              <div className="studio-form-heading">Content details</div>
+              <div className="form-grid">
+                <label className="field">
+                  <span>Content type</span>
+                  <select value={form.contentType} onChange={(e) => setForm({ ...form, contentType: e.target.value })}>
+                    <option>Social media post</option>
+                    <option>Caption</option>
+                    <option>Video script</option>
+                    <option>Reels concept</option>
+                    <option>Advertising copy</option>
+                    <option>Blog article</option>
+                    <option>Product description</option>
+                    <option>Email marketing</option>
+                    <option>Campaign concept</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Platform</span>
+                  <input value={form.platform} onChange={(e) => setForm({ ...form, platform: e.target.value })} />
+                </label>
+                <label className="field">
+                  <span>Language</span>
+                  <select value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value as keyof typeof translations })}>
+                    <option>English</option>
+                    <option>French</option>
+                    <option>Arabic</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Tone</span>
+                  <input value={form.tone} onChange={(e) => setForm({ ...form, tone: e.target.value })} />
+                </label>
+                <label className="field">
+                  <span>Target audience</span>
+                  <input value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value })} />
+                </label>
+                <label className="field">
+                  <span>Campaign</span>
+                  <input value={form.campaign} onChange={(e) => setForm({ ...form, campaign: e.target.value })} />
+                </label>
+                <label className="field">
+                  <span>Objective</span>
+                  <input value={form.objective} onChange={(e) => setForm({ ...form, objective: e.target.value })} />
+                </label>
+                <label className="field">
+                  <span>Length</span>
+                  <select value={form.length} onChange={(e) => setForm({ ...form, length: e.target.value })}>
+                    <option>Short</option>
+                    <option>Medium</option>
+                    <option>Long</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <label className="field studio-brief">
+              <span>Your creative brief *</span>
+              <textarea rows={5} value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} required />
+            </label>
+
+            {error && <div className="error-banner"><X size={16} />{error}</div>}
+
+            <button className="primary-button studio-generate unified-generate" disabled={busy}>
+              {busy ? <><Loader2 className="spin" size={16} /> Generating...</> : <><Sparkles size={16} /> Generate</>}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={generateImage} className="image-generator unified-image-form">
+            <div className="studio-form-heading">Describe your visual</div>
+            <label className="field studio-brief">
+              <span>Image brief *</span>
+              <textarea
+                rows={6}
+                value={creativePrompt}
+                onChange={(e) => setCreativePrompt(e.target.value)}
+                placeholder="Describe the campaign visual, subject, style, mood and details..."
+                required
+              />
+            </label>
+
+            <div className="studio-format">
+              <label className="field">
+                <span>Canvas format</span>
+                <select value={creativeSize} onChange={(e) => setCreativeSize(e.target.value)}>
+                  <option value="1024x1024">Square · 1:1</option>
+                  <option value="1536x1024">Landscape · 3:2</option>
+                  <option value="1024x1536">Portrait · 2:3</option>
+                </select>
+              </label>
+            </div>
+
+            {error && <div className="error-banner"><X size={16} />{error}</div>}
+
+            <button className="primary-button studio-generate unified-generate" disabled={creativeBusy}>
+              {creativeBusy ? <><Loader2 className="spin" size={16} /> Creating visual...</> : <><Sparkles size={16} /> Generate</>}
+            </button>
+
+            {creativeAsset && (
+              <div className="unified-result">
+                <div className="studio-form-heading">Your generated visual</div>
+                <a className="studio-image-link" href={creativeAsset.url} target="_blank" rel="noreferrer">
+                  <img src={creativeAsset.url} alt="Generated campaign visual" />
+                </a>
+              </div>
+            )}
+          </form>
+        )}
+
+        {outputMode === "text" && generated && (
+          <div className="generated-editor">
+            <label className="field">
+              <span>Generated content · Edit your result</span>
+              <textarea rows={12} value={generated} onChange={(e) => setGenerated(e.target.value)} />
+            </label>
+            <div className="inline-actions">
+              <button type="button" className="secondary-button" onClick={copy}><Copy size={14} /> Copy</button>
+              <button type="button" className="primary-button" onClick={save}><CheckCircle2 size={14} /> Save</button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="panel studio-gallery">
+        <div className="panel-heading">
+          <div>
+            <div className="section-kicker">YOUR CREATIVE ASSETS</div>
+            <h2>Content library</h2>
+          </div>
+        </div>
+        <input
+          className="search-input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search your content..."
+        />
+        {filtered.length ? (
+          <div className="content-list">
+            {filtered.map((item) => (
+              <article className="content-card" key={String(item.id)}>
+                <div>
+                  <strong>{String(item.contentType)}</strong>
+                  <span>{String(item.platform)} · {String(item.campaign || "No campaign")}</span>
+                </div>
+                {String(item.contentType).toLowerCase().includes("image") ? (
+                  <a className="library-image-link" href={String(item.content)} target="_blank" rel="noreferrer">
+                    <img src={String(item.content)} alt="Saved creative" loading="lazy" />
+                  </a>
+                ) : (
+                  <p>{String(item.content).slice(0, 220)}</p>
+                )}
+                <button className="icon-button danger" onClick={() => remove(String(item.id))} aria-label="Delete content">
+                  <Trash2 size={16} />
+                </button>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <EmptyState title="Your creative library is ready" text="Generate content or visuals and save them here." />
+        )}
+      </section>
+    </div>
+  </>;
+}
 function App() {
   const [activePage, setActivePage] = useState("Overview");
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -121,12 +398,12 @@ function App() {
       <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
         <div className="brand-lockup">
           <div className="brand-symbol">F</div>
-          <div className="brand-name">FORGE<span> AI</span><small>MARKETING INTELLIGENCE</small></div>
+          <div className="brand-name">1click<small>MARKETING INTELLIGENCE</small></div>
           <button className="mobile-close icon-button" onClick={() => setMobileMenu(false)} aria-label="Close menu"><X size={19} /></button>
         </div>
         <button className="workspace-switch" onClick={() => setActivePage("Brand Center")}>
           <div className="workspace-avatar">B</div>
-          <div className="workspace-copy"><strong>Business workspace</strong><span>FORGE AI</span></div>
+          <div className="workspace-copy"><strong>Business workspace</strong><span>1click</span></div>
           <ChevronDown size={15} />
         </button>
         <div className="nav-label">WORKSPACE</div>
@@ -333,7 +610,7 @@ function Analytics({ notify }: { notify: (text: string) => void }) {
     ["Reach", "reach"], ["Impressions", "impressions"], ["Engagement", "engagement"], ["Engagement rate", "engagementRate"],
     ["CTR", "ctr"], ["Leads", "leads"], ["Conversions", "conversions"], ["Cost per lead", "costPerLead"], ["ROAS", "roas"],
   ] as const;
-  return <><PageHeader eyebrow="PERFORMANCE DATA" title="Analytics" subtitle="Record and review actual or manually entered data. Estimates are never mixed into real metrics." /><div className="toolbar"><div className="segmented">{["All", "Manual entry", "Connected platform", "AI estimate"].map((item) => <button key={item} className={filter === item ? "active" : ""} onClick={() => setFilter(item)}>{item}</button>)}</div></div><section className="metric-grid">{metricCards.map(([label, key]) => { const latest = filtered.find((item) => String(item[key] || "") !== ""); return <article className="panel metric-card" key={key}><span>{label}</span><strong>{latest ? String(latest[key]) : "—"}</strong><small>{latest ? String(latest.source) : "No data"}</small></article>; })}</section><div className="module-grid"><section className="panel module-panel"><div className="panel-heading"><div><div className="section-kicker">MANUAL ENTRY</div><h2>Add metrics</h2></div></div><form onSubmit={submit} className="mission-form"><div className="form-grid"><label className="field"><span>Date</span><input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required /></label><label className="field"><span>Data source</span><select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}><option>Manual entry</option><option>Connected platform</option><option>AI estimate</option></select></label><label className="field full"><span>Campaign</span><input value={form.campaign} onChange={(e) => setForm({ ...form, campaign: e.target.value })} /></label>{metricCards.map(([, key]) => <label className="field" key={key}><span>{key}</span><input value={String(form[key])} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>)}</div><button className="primary-button" type="submit"><Plus size={15} /> Save metrics</button></form></section><section className="panel module-panel"><div className="panel-heading"><div><div className="section-kicker">METRIC HISTORY</div><h2>Recorded data</h2></div></div>{filtered.length ? filtered.map((item) => <div className="list-row" key={String(item.id)}><div><strong>{String(item.date)} · {String(item.campaign || "General")}</strong><span>{String(item.source)} · Reach {String(item.reach || "—")} · Leads {String(item.leads || "—")}</span></div><span className="status-badge">{String(item.source)}</span></div>) : <EmptyState title="No analytics records" text="Add manual metrics or connect a supported platform later." />}</section></div></>;
+  return <><PageHeader eyebrow="PERFORMANCE OVERVIEW" title="Analytics" subtitle="Track your marketing performance with actual data, manual entries, and clearly separated AI estimates." /><div className="toolbar"><div className="segmented">{["All", "Manual entry", "Connected platform", "AI estimate"].map((item) => <button key={item} className={filter === item ? "active" : ""} onClick={() => setFilter(item)}>{item}</button>)}</div></div><section className="metric-grid">{metricCards.map(([label, key]) => { const latest = filtered.find((item) => String(item[key] || "") !== ""); return <article className="panel metric-card" key={key}><span>{label}</span><strong>{latest ? String(latest[key]) : "—"}</strong><small>{latest ? String(latest.source) : "No data yet"}</small></article>; })}</section><div className="module-grid"><section className="panel module-panel"><div className="panel-heading"><div><div className="section-kicker">MANUAL ENTRY</div><h2>Add performance metrics</h2></div></div><form onSubmit={submit} className="mission-form"><div className="form-grid"><label className="field"><span>Date</span><input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required /></label><label className="field"><span>Data source</span><select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}><option>Manual entry</option><option>Connected platform</option><option>AI estimate</option></select></label><label className="field full"><span>Campaign</span><input value={form.campaign} onChange={(e) => setForm({ ...form, campaign: e.target.value })} /></label>{metricCards.map(([, key]) => <label className="field" key={key}><span>{key}</span><input value={String(form[key])} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>)}</div><button className="primary-button" type="submit"><Plus size={15} /> Save metrics</button></form></section><section className="panel module-panel"><div className="panel-heading"><div><div className="section-kicker">PERFORMANCE HISTORY</div><h2>Recorded data</h2></div></div>{filtered.length ? filtered.map((item) => <div className="list-row" key={String(item.id)}><div><strong>{String(item.date)} · {String(item.campaign || "General")}</strong><span>{String(item.source)} · Reach {String(item.reach || "—")} · Leads {String(item.leads || "—")}</span></div><span className="status-badge">{String(item.source)}</span></div>) : <EmptyState title="No analytics records" text="Add manual metrics or connect a supported platform later." />}</section></div></>;
 }
 
 function Reports({ notify }: { notify: (text: string) => void }) {
@@ -352,3 +629,7 @@ function SettingsModule({ language, setLanguage, notify }: { language: keyof typ
 }
 
 export default App;
+
+
+
+
