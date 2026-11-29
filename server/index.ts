@@ -5,6 +5,7 @@ import OpenAI from "openai";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { generateAndSaveCreative, type GeneratedAsset } from "./creative";
+import * as store from "./store";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -42,6 +43,72 @@ app.get("/api/health", (_req, res) => {
     model,
     agents: 8,
   });
+
+  app.get("/api/business", async (_req, res) => res.json({ business: await store.getBusiness() }));
+  app.put("/api/business", async (req, res) => {
+    const body = req.body;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return res.status(400).json({ error: "A valid business profile is required." });
+    }
+    return res.json({ success: true, business: await store.saveBusiness(body) });
+  });
+
+  app.get("/api/brand", async (_req, res) => res.json({ brand: await store.getBrand() }));
+  app.put("/api/brand", async (req, res) => {
+    const body = req.body;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return res.status(400).json({ error: "A valid brand profile is required." });
+    }
+    return res.json({ success: true, brand: await store.saveBrand(body) });
+  });
+
+  const registerCrud = (
+    route: string,
+    key: "content" | "calendar" | "campaigns" | "analytics" | "reports" | "approvals"
+  ) => {
+    app.get(`/api/${route}`, async (_req, res) => res.json({ items: await store.list(key) }));
+    app.get(`/api/${route}/:id`, async (req, res) => {
+      const item = await store.getById(key, req.params.id);
+      if (!item) return res.status(404).json({ error: "Item not found." });
+      return res.json({ item });
+    });
+    app.post(`/api/${route}`, async (req, res) => {
+      const body = req.body;
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return res.status(400).json({ error: "A valid item is required." });
+      }
+      const item = await store.create(key, body);
+      return res.status(201).json({ success: true, item });
+    });
+    app.put(`/api/${route}/:id`, async (req, res) => {
+      const body = req.body;
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return res.status(400).json({ error: "A valid item is required." });
+      }
+      const item = await store.update(key, req.params.id, body);
+      if (!item) return res.status(404).json({ error: "Item not found." });
+      return res.json({ success: true, item });
+    });
+    app.delete(`/api/${route}/:id`, async (req, res) => {
+      const deleted = await store.remove(key, req.params.id);
+      if (!deleted) return res.status(404).json({ error: "Item not found." });
+      return res.json({ success: true });
+    });
+  };
+
+  registerCrud("content", "content");
+  registerCrud("calendar", "calendar");
+  registerCrud("campaigns", "campaigns");
+  registerCrud("analytics", "analytics");
+  registerCrud("reports", "reports");
+  registerCrud("approvals", "approvals");
+
+  app.get("/api/missions", async (_req, res) => res.json({ missions: await store.list("missions") }));
+  app.get("/api/missions/:id", async (req, res) => {
+    const mission = await store.getById("missions", req.params.id);
+    if (!mission) return res.status(404).json({ error: "Mission not found." });
+    return res.json({ mission });
+  });
 });
 
 app.post("/api/test-ai", async (_req, res) => {
@@ -55,6 +122,27 @@ app.post("/api/test-ai", async (_req, res) => {
     res.status(500).json({
       success: false,
       error: error instanceof Error ? error.message : "AI request failed",
+    });
+
+    app.post("/api/content/generate", async (req, res) => {
+      const body = req.body || {};
+      const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+      if (prompt.length < 10) {
+        return res.status(400).json({ error: "A content brief of at least 10 characters is required." });
+      }
+      if (!ai) {
+        return res.status(503).json({ error: "AI is not configured. Check your server .env settings." });
+      }
+      const brand = await store.getBrand();
+      const business = await store.getBusiness();
+      const system = `You are FORGE AI's content specialist. Create high-quality, actionable ${body.contentType || "marketing"} content. Use the supplied brand context and never invent products, prices, customers or performance claims. Respond in ${body.language || "English"}.`;
+      const user = `BUSINESS: ${JSON.stringify(business)}\nBRAND: ${JSON.stringify(brand)}\nPLATFORM: ${body.platform || "General"}\nTONE: ${body.tone || "Professional"}\nAUDIENCE: ${body.audience || "Not specified"}\nOBJECTIVE: ${body.objective || "Not specified"}\nLENGTH: ${body.length || "Medium"}\nBRIEF: ${prompt}`;
+      try {
+        const content = await askAI(system, user);
+        return res.json({ success: true, content });
+      } catch (error) {
+        return res.status(502).json({ error: error instanceof Error ? error.message : "Content generation failed." });
+      }
     });
   }
 });
@@ -155,12 +243,28 @@ app.post("/api/missions/stream", async (req, res) => {
   };
 
   const missionId = randomUUID();
+  await store.create("missions", {
+    id: missionId,
+    businessName,
+    industry,
+    location: location || "",
+    audience: audience || "",
+    objective,
+    language: language || "English",
+    budget: budget || "",
+    website: website || "",
+    status: "running",
+    assignments: [],
+  });
+
   const missionDate = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Africa/Tunis",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
+  const persistedBusiness = await store.getBusiness();
+  const persistedBrand = await store.getBrand();
 
   const context = {
     missionDate,
@@ -172,11 +276,23 @@ app.post("/api/missions/stream", async (req, res) => {
     objective,
     budget: budget || "Not specified",
     website: website || "Not provided",
+    persistedBusiness,
+    persistedBrand,
   };
 
   const contextText = JSON.stringify(context, null, 2);
   const outputs: Array<{ agent: string; name: string; output: string }> = [];
   const assets: GeneratedAsset[] = [];
+  const assignments = [
+    { agentId: "cmo", name: "Chief Marketing Officer", status: "pending", startedAt: null as string | null, completedAt: null as string | null, inputContext: contextText, output: "", error: null as string | null, revisionHistory: [] as unknown[] },
+    ...specialists.map((specialist) => ({ agentId: specialist.id, name: specialist.name, status: "pending", startedAt: null as string | null, completedAt: null as string | null, inputContext: contextText, output: "", error: null as string | null, revisionHistory: [] as unknown[] })),
+    { agentId: "auditor", name: "Growth Analyst & Auditor", status: "pending", startedAt: null as string | null, completedAt: null as string | null, inputContext: contextText, output: "", error: null as string | null, revisionHistory: [] as unknown[] },
+  ];
+  const updateAssignment = (agentId: string, changes: Partial<(typeof assignments)[number]>) => {
+    const assignment = assignments.find((item) => item.agentId === agentId);
+    if (assignment) Object.assign(assignment, changes);
+  };
+  await store.update("missions", missionId, { assignments });
 
   try {
     send("mission_started", {
@@ -187,6 +303,8 @@ app.post("/api/missions/stream", async (req, res) => {
     });
 
     send("agent_started", { id: "cmo", name: "Chief Marketing Officer" });
+    updateAssignment("cmo", { status: "working", startedAt: new Date().toISOString() });
+    await store.update("missions", missionId, { assignments });
 
     const plan = await askAI(
       `You are the Chief Marketing Officer of FORGE AI, an expert global digital marketing department.
@@ -195,12 +313,16 @@ The authoritative mission date is ${context.missionDate}. Create a focused, real
     );
 
     outputs.push({ agent: "cmo", name: "Chief Marketing Officer", output: plan });
+    updateAssignment("cmo", { status: "completed", completedAt: new Date().toISOString(), output: plan });
+    await store.update("missions", missionId, { assignments });
     send("agent_completed", { id: "cmo", name: "Chief Marketing Officer", output: plan });
 
     for (const specialist of specialists) {
       if (disconnected) return;
 
       send("agent_started", { id: specialist.id, name: specialist.name });
+      updateAssignment(specialist.id, { status: "working", startedAt: new Date().toISOString() });
+      await store.update("missions", missionId, { assignments });
 
       const sharedContext = outputs.map((item) =>
         `### ${item.name}\n${item.output}`
@@ -214,6 +336,8 @@ The authoritative mission date is ${context.missionDate}. Collaborate with the C
       );
 
       outputs.push({ agent: specialist.id, name: specialist.name, output });
+      updateAssignment(specialist.id, { status: "completed", completedAt: new Date().toISOString(), output });
+      await store.update("missions", missionId, { assignments });
       send("agent_completed", {
         id: specialist.id,
         name: specialist.name,
@@ -287,6 +411,8 @@ The authoritative mission date is ${context.missionDate}. Collaborate with the C
     if (disconnected) return;
 
     send("agent_started", { id: "auditor", name: "Growth Analyst & Auditor" });
+    updateAssignment("auditor", { status: "working", startedAt: new Date().toISOString() });
+    await store.update("missions", missionId, { assignments });
 
     const auditSystemPrompt = `
 You are FORGE AI's independent and strict Growth Analyst & Quality Auditor.
@@ -349,6 +475,8 @@ Respond in ${context.language}.
           agent: target.name,
           message: "The Auditor identified a quality issue. A targeted correction is underway."
         });
+        updateAssignment(target.id, { status: "revision", revisionHistory: [...(assignments.find((item) => item.agentId === target.id)?.revisionHistory || []), { requestedAt: new Date().toISOString(), feedback: audit }] });
+        await store.update("missions", missionId, { assignments });
 
         const previous = outputs.find(x => x.agent === target.id)?.output || "";
 
@@ -368,6 +496,8 @@ Respond in ${context.language}.
           agent: target.name,
           output: revision
         });
+        updateAssignment(target.id, { status: "completed", completedAt: new Date().toISOString(), output: revision });
+        await store.update("missions", missionId, { assignments });
 
         if (!disconnected) {
           send("auditor_recheck_started", {
@@ -394,6 +524,8 @@ Respond in ${context.language}.
       name: "Growth Analyst & Auditor",
       output: audit
     });
+    updateAssignment("auditor", { status: auditApproved ? "completed" : "revision", completedAt: new Date().toISOString(), output: audit });
+    await store.update("missions", missionId, { assignments });
 
     send("agent_completed", {
       id: "auditor",
@@ -425,8 +557,34 @@ STRICT REPORTING RULES: use only supplied business facts. Never invent business 
       status: "completed",
     });
 
+    await store.update("missions", missionId, {
+      status: auditUnresolved ? "completed_with_issues" : "completed",
+      report: finalReport,
+      audit,
+      auditStatus: auditUnresolved ? "needs_attention" : "approved",
+      outputs,
+      assets,
+      assignments,
+      completedAt: new Date().toISOString(),
+    });
+
+    await store.create("reports", {
+      missionId,
+      title: `${businessName} Marketing Report`,
+      business: context,
+      report: finalReport,
+      audit,
+      auditStatus: auditUnresolved ? "needs_attention" : "approved",
+      status: "completed",
+    });
+
     res.end();
   } catch (error) {
+    await store.update("missions", missionId, {
+      status: "failed",
+      error: error instanceof Error ? error.message : "Mission failed unexpectedly.",
+      completedAt: new Date().toISOString(),
+    });
     send("mission_error", {
       message: error instanceof Error ? error.message : "Mission failed unexpectedly.",
     });
