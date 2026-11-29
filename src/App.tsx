@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useState } from "react";
 import {
   Activity, ArrowRight, BarChart3, Bell, BookOpen, Bot, CalendarDays,
   CheckCircle2, ChevronDown, Circle, Copy,
@@ -164,13 +164,13 @@ function App() {
           }
 
           if (eventName === "revision_started") {
-            const target = initialAgents.find((agent) => agent.name === getString("agent"));
+            const target = initialAgents.find((agent) => agent.id === getString("agentId") || agent.name === getString("agent"));
             if (target) updateAgent(target.id, { status: "revision" });
             setMissionMessage(getString("message", "Auditor requested a revision."));
           }
 
           if (eventName === "revision_completed") {
-            const target = initialAgents.find((agent) => agent.name === getString("agent"));
+            const target = initialAgents.find((agent) => agent.id === getString("agentId") || agent.name === getString("agent"));
             if (target) updateAgent(target.id, { status: "completed", output: getString("output") });
             setMissionMessage(`${getString("agent")} delivered its revision.`);
           }
@@ -298,7 +298,7 @@ function App() {
           <button className="nav-item"><Settings size={18} /><span>Settings</span></button>
           <div className="profile-row">
             <div className="profile-avatar">F</div>
-            <div><strong>Founder workspace</strong><span>Free plan · Prototype</span></div>
+            <div><strong>Founder workspace</strong><span>Free plan Â· Prototype</span></div>
             <button className="icon-button" aria-label="Notifications"><Bell size={17} /></button>
           </div>
         </div>
@@ -414,7 +414,7 @@ function App() {
                     <div className="progress-track"><div style={{ width: `${(completedCount / 8) * 100}%` }} /></div>
                     <div className="progress-numbers"><strong>{completedCount} of 8 agents</strong><span>{Math.round((completedCount / 8) * 100)}%</span></div>
                     <p className="mission-message">{running && <Loader2 size={14} className="spin" />}{missionMessage || "Your team is ready when you are."}</p>
-                    {missionId && <div className="mission-id">MISSION · {missionId.slice(0, 8).toUpperCase()}</div>}
+                    {missionId && <div className="mission-id">MISSION Â· {missionId.slice(0, 8).toUpperCase()}</div>}
                   </section>
                 </div>
               </div>
@@ -467,7 +467,7 @@ function App() {
                         disabled={creativeBusy}
                         required
                       />
-                      <small>{creativePrompt.length}/3000 characters · Be specific about style, subject and mood.</small>
+                      <small>{creativePrompt.length}/3000 characters Â· Be specific about style, subject and mood.</small>
                     </label>
 
                     <div className="studio-format">

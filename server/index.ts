@@ -1,10 +1,10 @@
-import "dotenv/config";
+﻿import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import OpenAI from "openai";
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { generateAndSaveCreative, type GeneratedAsset } from "./creative";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -97,6 +97,9 @@ app.post("/api/creative/generate", async (req, res) => {
   const requestedSize = req.body?.size;
   const allowedSizes = ["1024x1024", "1536x1024", "1024x1536"];
   const size = allowedSizes.includes(requestedSize) ? requestedSize : "1024x1024";
+  const category = typeof req.body?.category === "string"
+    ? req.body.category.trim().slice(0, 80)
+    : "custom";
 
   if (prompt.length < 20 || prompt.length > 3000) {
     return res.status(400).json({
@@ -111,40 +114,8 @@ app.post("/api/creative/generate", async (req, res) => {
   }
 
   try {
-    const result = await ai.images.generate({
-      model: "auto",
-      prompt,
-      size,
-      n: 1,
-    });
-
-    const imageData = result.data?.[0]?.b64_json;
-
-    if (!imageData) {
-      return res.status(502).json({
-        error: "The image provider did not return image data. Try again or check provider support.",
-      });
-    }
-
-    const filename = `${randomUUID()}.png`;
-    const generatedDir = path.resolve("generated-assets");
-
-    await mkdir(generatedDir, { recursive: true });
-    await writeFile(
-      path.join(generatedDir, filename),
-      Buffer.from(imageData, "base64")
-    );
-
-    return res.json({
-      success: true,
-      asset: {
-        id: filename.replace(".png", ""),
-        url: `/generated-assets/${filename}`,
-        prompt,
-        size,
-        createdAt: new Date().toISOString(),
-      },
-    });
+    const asset = await generateAndSaveCreative(ai, prompt, category, size);
+    return res.json({ success: true, asset });
   } catch (error) {
     console.error("Creative image generation failed:", error);
     return res.status(502).json({
@@ -184,7 +155,15 @@ app.post("/api/missions/stream", async (req, res) => {
   };
 
   const missionId = randomUUID();
+  const missionDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Tunis",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
   const context = {
+    missionDate,
     businessName,
     industry,
     location: location || "Not specified",
@@ -197,6 +176,7 @@ app.post("/api/missions/stream", async (req, res) => {
 
   const contextText = JSON.stringify(context, null, 2);
   const outputs: Array<{ agent: string; name: string; output: string }> = [];
+  const assets: GeneratedAsset[] = [];
 
   try {
     send("mission_started", {
@@ -210,7 +190,7 @@ app.post("/api/missions/stream", async (req, res) => {
 
     const plan = await askAI(
       `You are the Chief Marketing Officer of FORGE AI, an expert global digital marketing department.
-Create a focused, realistic mission brief for the business. Define priorities, target customer, strategic direction, KPIs and specific assignments for the six specialists. Do not invent research or metrics. Respond in ${context.language}.`,
+The authoritative mission date is ${context.missionDate}. Create a focused, realistic mission brief. Define priorities, target customers, strategic direction and proposed KPIs. The only specialists available for assignment are: ${specialists.map((specialist) => specialist.name).join(", ")}. Assign work using these exact names only. Do not invent, rename, merge or substitute specialist roles. Give each specialist a clear, relevant responsibility. STRICT FACT RULES: use only facts supplied in the business context; never invent business facilities, products, prices, offers, history, customer data, competitors, research, statistics or analytics. Explicitly label assumptions and hypotheses. Treat all promotions, discounts and spending as proposals requiring owner approval. KPI targets are proposed targets, never actual results. Respond in ${context.language}.`,
       `BUSINESS CONTEXT:\n${contextText}\n\nMISSION:\n${objective}\n\nCreate the department's strategic brief.`
     );
 
@@ -229,7 +209,7 @@ Create a focused, realistic mission brief for the business. Define priorities, t
       const output = await askAI(
         `You are the ${specialist.name}, a senior specialist inside FORGE AI's coordinated marketing department.
 Your responsibility: ${specialist.role}
-You must collaborate with the CMO and other specialists. Use the shared context, avoid contradictions, be specific and actionable, and clearly label assumptions. Never invent verified data. Respond in ${context.language}.`,
+The authoritative mission date is ${context.missionDate}. Collaborate with the CMO and other specialists. STRICT FACT RULES: use only supplied business facts. Never invent facilities, products, prices, offers, competitors, research, demographics, statistics, customer behavior or analytics. Clearly label assumptions, hypotheses and recommendations. Never present a proposed promotion or budget as approved. Never present KPI targets as actual results. If information is unavailable, say so and explain how to obtain it. Respond in ${context.language}.`,
         `BUSINESS:\n${contextText}\n\nCMO STRATEGIC BRIEF:\n${plan}\n\nOTHER AGENT FINDINGS:\n${sharedContext}\n\nProduce your specialist deliverable for this mission.`
       );
 
@@ -243,49 +223,194 @@ You must collaborate with the CMO and other specialists. Use the shared context,
 
     if (disconnected) return;
 
-    send("agent_started", { id: "auditor", name: "Growth Analyst & Auditor" });
+    // Creative Director deliverables become actual generated campaign assets.
+    send("creative_production_started", {
+      message: "Creative production has started.",
+      plannedAssets: 2,
+    });
 
-    const audit = await askAI(
-      `You are FORGE AI's independent Growth Analyst and Quality Auditor.
-Review all specialist work for contradictions, unsupported claims, missing deliverables, weak recommendations and alignment with the business objective.
-If work is good enough, begin your response with APPROVED.
-If a specific deliverable needs correction, begin with REVISION REQUIRED and identify exactly one specialist by their exact name, explain the problem and give precise correction instructions.
-Be strict, fair and honest. Respond in ${context.language}.`,
-      `BUSINESS:\n${contextText}\n\nMISSION:\n${objective}\n\nALL DEPARTMENT OUTPUTS:\n${outputs.map(x => `### ${x.name}\n${x.output}`).join("\n\n")}`
-    );
+    const brandOutput = outputs.find(x => x.agent === "brand-strategist")?.output || "";
+    const creativeOutput = outputs.find(x => x.agent === "creative-director")?.output || "";
+    const socialOutput = outputs.find(x => x.agent === "social-media")?.output || "";
 
-    outputs.push({ agent: "auditor", name: "Growth Analyst & Auditor", output: audit });
-    send("agent_completed", { id: "auditor", name: "Growth Analyst & Auditor", output: audit });
+    const creativeTasks = [
+      {
+        category: "campaign-hero",
+        size: "1536x1024",
+        prompt: `Create a premium, photorealistic advertising campaign hero image for ${context.businessName}, a ${context.industry} business in ${context.location}. Target audience: ${context.audience}. Business objective: ${context.objective}. Brand strategy: ${brandOutput.slice(0, 3500)}. Creative direction: ${creativeOutput.slice(0, 3500)}. Produce a distinctive, commercially polished campaign photograph with excellent art direction, composition, lighting and authentic details appropriate to the business and its market. Respect the brand personality and visual direction. No readable text, no fake logos, no watermarks, no fabricated product claims.`
+      },
+      {
+        category: "social-post",
+        size: "1024x1024",
+        prompt: `Create a premium social media campaign image for ${context.businessName}, a ${context.industry} business in ${context.location}. Target audience: ${context.audience}. Brand strategy: ${brandOutput.slice(0, 2500)}. Creative direction: ${creativeOutput.slice(0, 2500)}. Social strategy: ${socialOutput.slice(0, 2500)}. Create a visually striking, platform-ready square creative with a clear focal point, professional commercial photography and a distinctive brand mood. No readable text, no fake logos, no watermarks.`
+      }
+    ];
 
-    if (audit.toUpperCase().includes("REVISION REQUIRED")) {
-      const target = specialists.find(s => audit.toLowerCase().includes(s.name.toLowerCase()));
+    for (const task of creativeTasks) {
+      if (disconnected) return;
 
-      if (target && !disconnected) {
-        send("revision_started", { agent: target.name, message: "Auditor requested a correction." });
+      send("asset_started", {
+        category: task.category,
+        message: `Generating ${task.category.replace("-", " ")}.`,
+      });
 
-        const previous = outputs.find(x => x.agent === target.id)?.output || "";
-        const revision = await askAI(
-          `You are the ${target.name}. Revise your previous deliverable using the auditor's feedback. Correct the identified problems, preserve useful work and return the complete improved deliverable. Respond in ${context.language}.`,
-          `BUSINESS:\n${contextText}\n\nPREVIOUS DELIVERABLE:\n${previous}\n\nAUDITOR FEEDBACK:\n${audit}`
+      try {
+        const asset = await generateAndSaveCreative(
+          ai!,
+          task.prompt,
+          task.category,
+          task.size
         );
 
-        const index = outputs.findIndex(x => x.agent === target.id);
-        if (index >= 0) outputs[index].output = revision;
+        assets.push(asset);
 
-        send("revision_completed", { agent: target.name, output: revision });
+        send("asset_completed", {
+          asset,
+          completedAssets: assets.length,
+          plannedAssets: creativeTasks.length,
+        });
+      } catch (error) {
+        console.error(`Creative production failed (${task.category}):`, error);
+
+        send("asset_error", {
+          category: task.category,
+          message: error instanceof Error ? error.message : "Asset generation failed.",
+        });
       }
     }
 
+    send("creative_production_completed", {
+      generatedAssets: assets.length,
+      plannedAssets: creativeTasks.length,
+    });
+
     if (disconnected) return;
 
+    send("agent_started", { id: "auditor", name: "Growth Analyst & Auditor" });
+
+    const auditSystemPrompt = `
+You are FORGE AI's independent and strict Growth Analyst & Quality Auditor.
+The authoritative mission date is ${context.missionDate}.
+
+You are not a cheerleader. Your job is to protect the business owner from unreliable, fabricated or incomplete work.
+
+MANDATORY CHECKS:
+1. FACTUAL INTEGRITY: identify invented business details, products, facilities, prices, offers, competitors, customer data, statistics, demographics, research or analytics.
+2. EVIDENCE: distinguish supplied facts from assumptions, hypotheses and recommendations. Research must never be claimed unless actual research evidence is provided.
+3. DATE ACCURACY: reject obsolete, invented or contradictory dates. The mission date is ${context.missionDate}.
+4. INTERNAL CONSISTENCY: detect contradictions between the CMO and specialists.
+5. DELIVERABLE QUALITY: verify practical, actionable recommendations and alignment with the stated objective.
+6. COMMERCIAL HONESTY: discounts, promotions, pricing and advertising budgets must be proposals unless explicitly approved by the owner.
+7. KPI HONESTY: targets and estimates must never be presented as measured results.
+8. EXECUTION HONESTY: never claim publishing, advertising, account changes or analytics retrieval without evidence of an actual connected integration.
+9. CREATIVE HONESTY: distinguish generated image files from concepts and scripts. Do not claim to have visually inspected image files based only on metadata.
+10. COMPLETENESS: identify missing information that materially affects the strategy.
+
+If any critical issue exists, respond first with:
+REVISION REQUIRED
+TARGET SPECIALIST: [exact specialist name]
+
+Then explain the evidence, problem and precise correction required.
+
+Choose exactly one specialist from:
+${specialists.map((specialist) => specialist.name).join("\n")}
+
+If no specialist-specific correction is appropriate, use:
+TARGET SPECIALIST: NONE
+
+Only respond first with APPROVED if all critical checks pass.
+An approval must briefly explain why the work passes.
+Never approve work merely because it is plausible.
+Respond in ${context.language}.
+`;
+
+    const buildAuditInput = () =>
+      `BUSINESS CONTEXT:\n${contextText}\n\nMISSION:\n${objective}\n\nDEPARTMENT OUTPUTS:\n${outputs.map(x => `### ${x.name}\n${x.output}`).join("\n\n")}\n\nGENERATED ASSET METADATA (metadata only; do not claim visual inspection):\n${JSON.stringify(assets.map(a => ({ category: a.category, url: a.url, size: a.size })), null, 2)}`;
+
+    let audit = await askAI(
+      auditSystemPrompt,
+      buildAuditInput()
+    );
+
+    let auditApproved = /^\s*APPROVED\b/i.test(audit);
+    let auditUnresolved = false;
+
+    if (!auditApproved && /^\s*REVISION REQUIRED\b/i.test(audit)) {
+      const targetMatch = audit.match(/^\s*TARGET SPECIALIST:\s*(.+?)\s*$/im);
+      const targetName = targetMatch?.[1]?.trim();
+
+      const target = specialists.find(
+        specialist => specialist.name.toLowerCase() === targetName?.toLowerCase()
+      );
+
+      if (target && !disconnected) {
+        send("revision_started", {
+          agentId: target.id,
+          agent: target.name,
+          message: "The Auditor identified a quality issue. A targeted correction is underway."
+        });
+
+        const previous = outputs.find(x => x.agent === target.id)?.output || "";
+
+        const revision = await askAI(
+          `You are the ${target.name}. The independent Auditor has rejected part of your deliverable. Correct every issue in the feedback. Do not introduce unsupported facts. Preserve valid work and return the complete corrected deliverable. The authoritative mission date is ${context.missionDate}. Respond in ${context.language}.`,
+          `BUSINESS CONTEXT:\n${contextText}\n\nPREVIOUS DELIVERABLE:\n${previous}\n\nAUDITOR FEEDBACK:\n${audit}\n\nReturn the complete corrected deliverable.`
+        );
+
+        const outputIndex = outputs.findIndex(x => x.agent === target.id);
+
+        if (outputIndex >= 0) {
+          outputs[outputIndex].output = revision;
+        }
+
+        send("revision_completed", {
+          agentId: target.id,
+          agent: target.name,
+          output: revision
+        });
+
+        if (!disconnected) {
+          send("auditor_recheck_started", {
+            message: "The Auditor is independently checking the corrected work."
+          });
+
+          audit = await askAI(
+            `${auditSystemPrompt}\n\nMANDATORY POST-REVISION RECHECK: Verify whether the previous rejection was genuinely corrected. Do not automatically approve. If critical problems remain, identify the remaining issue. No second specialist revision is permitted.`,
+            buildAuditInput()
+          );
+
+          auditApproved = /^\s*APPROVED\b/i.test(audit);
+          auditUnresolved = !auditApproved;
+        }
+      } else {
+        auditUnresolved = true;
+      }
+    } else if (!auditApproved) {
+      auditUnresolved = true;
+    }
+
+    outputs.push({
+      agent: "auditor",
+      name: "Growth Analyst & Auditor",
+      output: audit
+    });
+
+    send("agent_completed", {
+      id: "auditor",
+      name: "Growth Analyst & Auditor",
+      output: audit,
+      status: auditApproved ? "approved" : "needs_attention"
+    });
+
+    if (disconnected) return;
     send("final_report_started", { message: "CMO is consolidating the department's work." });
 
     const finalReport = await askAI(
       `You are the Chief Marketing Officer of FORGE AI.
 Consolidate the department's actual deliverables into one excellent, coherent, practical marketing action plan.
-Include executive summary, market and audience insights, positioning, marketing strategy, content plan, creative campaigns, SEO, paid advertising recommendations, budget considerations, KPIs, priorities and a 30-day action roadmap.
-Preserve uncertainty: distinguish research findings from hypotheses and estimates. Do not claim external actions were performed. Make the report easy for a business owner to use. Respond in ${context.language}.`,
-      `BUSINESS:\n${contextText}\n\nMISSION:\n${objective}\n\nDEPARTMENT WORK:\n${outputs.map(x => `### ${x.name}\n${x.output}`).join("\n\n")}\n\nAUDITOR REVIEW:\n${audit}`
+The authoritative mission date is ${context.missionDate}. Write a premium, executive-level marketing strategy report that a business owner can execute. Include: executive overview and strategic decision; business diagnosis; audience insights with evidence clearly separated from assumptions; brand positioning and messaging; channel strategy; content plan and practical weekly calendar; actual creative assets produced by FORGE with their URLs; SEO and website action list; paid media strategy and budget allocation; KPI definitions with targets clearly distinguished from actual results; a prioritized 30-day roadmap with owners and timing; risks and missing information; and an approval checklist. Clearly distinguish work actually produced by FORGE, recommended next actions, and external actions not executed. Never claim social posts were published, ads were launched, accounts were changed, or analytics were retrieved unless a connected integration actually performed that action.
+STRICT REPORTING RULES: use only supplied business facts. Never invent business facilities, products, offers, competitors, research, statistics or analytics. Distinguish evidence, assumptions, hypotheses and recommendations. Label promotions and advertising budgets as proposed and pending owner approval. Distinguish KPI targets from actual measured results. Do not claim external actions were performed. State the authoritative mission date ${context.missionDate}. AUDIT RESULT: ${auditUnresolved ? "NOT APPROVED - UNRESOLVED ISSUES REMAIN" : "APPROVED"}. If the audit is not approved, clearly explain the unresolved findings and do not describe the department work as fully approved. Make the report easy for a business owner to use. Respond in ${context.language}.`,
+      `BUSINESS:\n${contextText}\n\nMISSION:\n${objective}\n\nDEPARTMENT WORK:\n${outputs.map(x => `### ${x.name}\n${x.output}`).join("\n\n")}\n\nGENERATED ASSETS:\n${JSON.stringify(assets, null, 2)}\n\nAUDITOR REVIEW:\n${audit}`
     );
 
     send("mission_completed", {
@@ -293,7 +418,9 @@ Preserve uncertainty: distinguish research findings from hypotheses and estimate
       business: context,
       report: finalReport,
       audit,
+      auditStatus: auditUnresolved ? "needs_attention" : "approved",
       outputs,
+      assets,
       completedAgents: 8,
       status: "completed",
     });
@@ -311,3 +438,6 @@ app.listen(PORT, "127.0.0.1", () => {
   console.log(`FORGE AI backend running at http://127.0.0.1:${PORT}`);
   console.log(`AI configured: ${Boolean(ai)} | Model: ${model}`);
 });
+
+
+
