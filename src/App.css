@@ -1496,3 +1496,38 @@ button:disabled { cursor: not-allowed; opacity: .65; }
   }
 }
 
+
+
+
+/* Owner-first report experience */
+.owner-reports-layout { display:grid; grid-template-columns:minmax(220px, .72fr) minmax(0, 1.8fr); gap:18px; align-items:start; }
+.owner-report-history,.owner-report-view { min-width:0; padding:20px; }
+.owner-report-history .search-input { width:100%; margin:12px 0 14px; }
+.owner-report-item { width:100%; display:flex; flex-direction:column; gap:5px; padding:13px 12px; margin:3px 0; text-align:left; border:1px solid transparent; border-radius:10px; background:transparent; color:inherit; cursor:pointer; }
+.owner-report-item:hover,.owner-report-item.selected { background:#f3f6fc; border-color:#dce5f5; }
+.owner-report-item strong { font-size:13px; color:#17233a; }
+.owner-report-item span,.owner-report-item small { font-size:11px; color:#758198; }
+.owner-report-top { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding-bottom:16px; border-bottom:1px solid #edf0f5; }
+.owner-report-top h2 { margin:5px 0 4px; font-size:22px; color:#17233a; }
+.owner-report-top p { margin:0; color:#758198; font-size:12px; }
+.owner-report-top .inline-actions { flex-wrap:wrap; }
+.owner-report-status { display:flex; align-items:center; gap:8px; margin:14px 0 18px; color:#63718a; font-size:11px; }
+.status-dot { width:8px; height:8px; border-radius:50%; display:inline-block; background:#d99a37; }
+.status-dot.success { background:#159b70; }
+.status-dot.warning { background:#d99a37; }
+.owner-report-content { color:#3e4c63; font-size:13px; line-height:1.7; overflow-wrap:anywhere; }
+.owner-report-body > h2 { margin:23px 0 9px; color:#17233a; font-size:17px; line-height:1.35; }
+.owner-report-body > h2:first-child { margin-top:0; }
+.owner-report-body > h3 { margin:17px 0 7px; color:#243550; font-size:14px; }
+.owner-report-body p { margin:7px 0 11px; }
+.owner-report-body ul,.owner-report-body ol { margin:7px 0 13px; padding-left:22px; }
+.owner-report-body li { margin:5px 0; padding-left:3px; }
+.owner-report-table-wrap { width:100%; overflow-x:auto; margin:12px 0 17px; }
+.owner-report-table { width:100%; border-collapse:collapse; font-size:12px; min-width:420px; }
+.owner-report-table th { text-align:left; color:#263650; background:#f4f6fa; font-weight:650; }
+.owner-report-table th,.owner-report-table td { padding:9px 10px; border-bottom:1px solid #e9edf3; vertical-align:top; }
+.owner-report-footer { display:flex; align-items:flex-start; gap:9px; padding:13px 14px; margin-top:20px; border-radius:10px; background:#f4f7fc; color:#5c6b83; font-size:11px; line-height:1.6; }
+.owner-report-footer svg { flex:0 0 auto; color:#4169e1; margin-top:1px; }
+.owner-report-empty { min-height:280px; display:grid; place-items:center; }
+@media (max-width: 900px) { .owner-reports-layout { grid-template-columns:minmax(0,1fr); } .owner-report-history { max-height:320px; overflow:auto; } }
+@media (max-width: 560px) { .owner-report-history,.owner-report-view { padding:14px; } .owner-report-top { flex-direction:column; } .owner-report-top h2 { font-size:19px; } }
