@@ -613,15 +613,58 @@ function Analytics({ notify }: { notify: (text: string) => void }) {
   return <><PageHeader eyebrow="PERFORMANCE OVERVIEW" title="Analytics" subtitle="Track your marketing performance with actual data, manual entries, and clearly separated AI estimates." /><div className="toolbar"><div className="segmented">{["All", "Manual entry", "Connected platform", "AI estimate"].map((item) => <button key={item} className={filter === item ? "active" : ""} onClick={() => setFilter(item)}>{item}</button>)}</div></div><section className="metric-grid">{metricCards.map(([label, key]) => { const latest = filtered.find((item) => String(item[key] || "") !== ""); return <article className="panel metric-card" key={key}><span>{label}</span><strong>{latest ? String(latest[key]) : "—"}</strong><small>{latest ? String(latest.source) : "No data yet"}</small></article>; })}</section><div className="module-grid"><section className="panel module-panel"><div className="panel-heading"><div><div className="section-kicker">MANUAL ENTRY</div><h2>Add performance metrics</h2></div></div><form onSubmit={submit} className="mission-form"><div className="form-grid"><label className="field"><span>Date</span><input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required /></label><label className="field"><span>Data source</span><select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}><option>Manual entry</option><option>Connected platform</option><option>AI estimate</option></select></label><label className="field full"><span>Campaign</span><input value={form.campaign} onChange={(e) => setForm({ ...form, campaign: e.target.value })} /></label>{metricCards.map(([, key]) => <label className="field" key={key}><span>{key}</span><input value={String(form[key])} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>)}</div><button className="primary-button" type="submit"><Plus size={15} /> Save metrics</button></form></section><section className="panel module-panel"><div className="panel-heading"><div><div className="section-kicker">PERFORMANCE HISTORY</div><h2>Recorded data</h2></div></div>{filtered.length ? filtered.map((item) => <div className="list-row" key={String(item.id)}><div><strong>{String(item.date)} · {String(item.campaign || "General")}</strong><span>{String(item.source)} · Reach {String(item.reach || "—")} · Leads {String(item.leads || "—")}</span></div><span className="status-badge">{String(item.source)}</span></div>) : <EmptyState title="No analytics records" text="Add manual metrics or connect a supported platform later." />}</section></div></>;
 }
 
+function renderOwnerReport(markdown: string): ReactNode {
+  const lines = markdown.split(/\r?\n/);
+  const blocks: ReactNode[] = [];
+  let paragraph: string[] = [];
+  let list: string[] = [];
+  let listType: "ul" | "ol" = "ul";
+  let table: string[][] = [];
+  const flushParagraph = () => { if (paragraph.length) { blocks.push(<p key={blocks.length}>{paragraph.join(" ")}</p>); paragraph = []; } };
+  const flushList = () => { if (list.length) { const Tag = listType; blocks.push(<Tag key={blocks.length}>{list.map((item, index) => <li key={index}>{item.replace(/^\*\*(.*?)\*\*:?\s*/, "$1: ")}</li>)}</Tag>); list = []; } };
+  const flushTable = () => { if (table.length) { const rows = table.filter(row => !row.every(cell => /^:?-{3,}:?$/.test(cell.trim()))); blocks.push(<div className="owner-report-table-wrap" key={blocks.length}><table className="owner-report-table"><tbody>{rows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci}>{cell.trim()}</th> : <td key={ci}>{cell.trim()}</td>)}</tr>)}</tbody></table></div>); table = []; } };
+  const flush = () => { flushParagraph(); flushList(); flushTable(); };
+  lines.forEach((raw) => {
+    const line = raw.trim();
+    if (!line) { flush(); return; }
+    if (line.startsWith("|")) { flushParagraph(); flushList(); table.push(line.replace(/^\||\|$/g, "").split("|")); return; }
+    flushTable();
+    if (/^#{1,3}\s/.test(line)) { flush(); const level = line.match(/^#+/)?.[0].length || 2; const title = line.replace(/^#+\s*/, ""); blocks.push(level === 1 ? <h2 key={blocks.length}>{title}</h2> : <h3 key={blocks.length}>{title}</h3>); return; }
+    if (/^[-*]\s/.test(line) || /^\d+[.)]\s/.test(line)) { flushParagraph(); const nextType = /^\d/.test(line) ? "ol" : "ul"; if (list.length && listType !== nextType) flushList(); listType = nextType; list.push(line.replace(/^([-*]|\d+[.)])\s*/, "")); return; }
+    flushList();
+    paragraph.push(line.replace(/\*\*(.*?)\*\*/g, "$1").replace(/\*(.*?)\*/g, "$1").replace(/^>\s*/, ""));
+  });
+  flush();
+  return <div className="owner-report-body">{blocks}</div>;
+}
+
 function Reports({ notify }: { notify: (text: string) => void }) {
   const [items, setItems] = useState<RecordItem[]>([]);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<RecordItem | null>(null);
-  useEffect(() => { api<{ items: RecordItem[] }>("/api/reports").then((p) => setItems(p.items)).catch(() => setItems([])); }, []);
+  useEffect(() => { api<{ items: RecordItem[] }>("/api/reports").then((p) => { setItems(p.items); if (p.items.length) setOpen(p.items[0]); }).catch(() => setItems([])); }, []);
   const filtered = items.filter((item) => JSON.stringify(item).toLowerCase().includes(query.toLowerCase()));
+  const reportText = String(open?.report || "");
   const copy = async (text: string) => { await navigator.clipboard.writeText(text); notify("Report copied."); };
-  const download = (item: RecordItem) => { const blob = new Blob([String(item.report || "")], { type: "text/plain;charset=utf-8" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `${String(item.title || "forge-report").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.txt`; link.click(); URL.revokeObjectURL(url); };
-  return <><PageHeader eyebrow="REPORT CENTER" title="Reports" subtitle="Search, open, copy and download completed mission reports." /><input className="search-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search reports..." /><div className="module-grid"><section className="panel module-panel"><div className="panel-heading"><div><div className="section-kicker">PERSISTENT HISTORY</div><h2>Available reports</h2></div></div>{filtered.length ? filtered.map((item) => <button className="list-row" key={String(item.id)} onClick={() => setOpen(item)}><div><strong>{String(item.title)}</strong><span>{String(item.createdAt || "")}</span></div><span className="status-badge">{String(item.auditStatus || "completed")}</span></button>) : <EmptyState title="No reports" text="Reports are created only after a mission completes." />}</section>{open && <section className="panel module-panel"><div className="panel-heading"><div><div className="section-kicker">FULL REPORT</div><h2>{String(open.title)}</h2></div><div className="inline-actions"><button className="secondary-button" onClick={() => copy(String(open.report || ""))}><Copy size={14} /> Copy</button><button className="secondary-button" onClick={() => download(open)}><Download size={14} /> Download</button></div></div><div className="report-content">{String(open.report || "")}</div></section>}</div></>;
+  const download = (item: RecordItem) => { const blob = new Blob([String(item.report || "")], { type: "text/markdown;charset=utf-8" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `${String(item.title || "1click-business-plan").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.md`; link.click(); URL.revokeObjectURL(url); };
+  const business = (open?.business && typeof open.business === "object" ? open.business : {}) as Record<string, unknown>;
+  const status = String(open?.auditStatus || "completed");
+  return <>
+    <PageHeader eyebrow="YOUR BUSINESS, MADE SIMPLER" title="Your growth plans" subtitle="Clear next steps, ready-made marketing and control over your time and money." />
+    <div className="owner-reports-layout">
+      <aside className="panel owner-report-history">
+        <div className="panel-heading"><div><div className="section-kicker">YOUR PLANS</div><h2>Reports</h2></div><span className="status-badge">{items.length} saved</span></div>
+        <input className="search-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a business..." />
+        {filtered.length ? filtered.map((item) => <button className={`owner-report-item ${open?.id === item.id ? "selected" : ""}`} key={String(item.id)} onClick={() => setOpen(item)}><strong>{String(item.business?.businessName || item.title || "Business plan")}</strong><span>{String(item.title || "Growth plan")}</span><small>{String(item.createdAt || "")}</small></button>) : <EmptyState title="No plans yet" text="Your finished business plans will appear here." />}
+      </aside>
+      {open ? <section className="panel owner-report-view">
+        <div className="owner-report-top"><div><div className="section-kicker">YOUR BUSINESS PLAN</div><h2>{String(business.businessName || open.title || "Your growth plan")}</h2><p>{[business.industry, business.location].filter(Boolean).map(String).join(" · ")}</p></div><div className="inline-actions"><button className="secondary-button" onClick={() => copy(reportText)}><Copy size={14}/> Copy</button><button className="secondary-button" onClick={() => download(open)}><Download size={14}/> Save</button></div></div>
+        <div className="owner-report-status"><span className={status === "approved" ? "status-dot success" : "status-dot warning"} />{status === "approved" ? "Plan checked for accuracy" : "Review needed — check the notes below"}</div>
+        <div className="owner-report-content">{renderOwnerReport(reportText)}</div>
+        <div className="owner-report-footer"><ShieldCheck size={16}/><span>1click prepares the work. You stay in control of what gets published and what gets spent.</span></div>
+      </section> : <section className="panel owner-report-empty"><EmptyState title="Your first growth plan starts here" text="Create a mission and 1click will prepare a simple plan for your business." /></section>}
+    </div>
+  </>;
 }
 
 function SettingsModule({ language, setLanguage, notify }: { language: keyof typeof translations; setLanguage: (language: keyof typeof translations) => void; notify: (text: string) => void }) {
