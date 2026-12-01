@@ -7,6 +7,7 @@ import {
   Target, Trash2, WandSparkles, X,
 } from "lucide-react";
 import "./App.css";
+import { authHeaders, clearSession } from "./auth-session";
 
 type RecordItem = Record<string, unknown> & { id: string };
 type AgentStatus = "pending" | "working" | "completed" | "revision";
@@ -36,7 +37,7 @@ const translations = {
 };
 
 async function api<T = unknown>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(url, options);
+  const response = await fetch(url, { ...options, headers: authHeaders(options?.headers) });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error((payload as { error?: string }).error || `Request failed (${response.status})`);
   return payload as T;
@@ -424,7 +425,7 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <div className="topbar-left"><button className="mobile-menu-button icon-button" onClick={() => setMobileMenu(true)} aria-label="Open menu"><Menu size={21} /></button><div className="breadcrumb">Workspace <span>/</span> <strong>{labels[activePage] || t.settings}</strong></div></div>
-          <div className="topbar-right"><div className="system-status"><span /> AI systems operational</div><button className="topbar-avatar">F</button></div>
+          <div className="topbar-right"><div className="system-status"><span /> AI systems operational</div><button className="topbar-avatar" title="Sign out" aria-label="Sign out" onClick={async () => { try { await fetch("/api/account/logout", { method: "POST", headers: authHeaders() }); } finally { clearSession(); window.location.assign("/auth"); } }}>↗</button></div>
         </header>
         <div className="page-content">
           {activePage === "Overview" && <Overview onNavigate={setActivePage} />}
@@ -503,7 +504,7 @@ function Missions({ language, setLanguage, notify }: { language: keyof typeof tr
     setRunning(true); setError(""); setReport(""); setAudit(""); setMissionId(""); setCompletedCount(0);
     setAgents(initialAgents); setMissionMessage("Connecting to your FORGE AI department...");
     try {
-      const response = await fetch("/api/missions/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+      const response = await fetch("/api/missions/stream", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(form) });
       if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error || "Server error");
       if (!response.body) throw new Error("The server did not provide a live response.");
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; let finalReport = "";
