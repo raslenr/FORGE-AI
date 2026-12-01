@@ -1,4 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
+import { randomUUID } from "node:crypto";
 
 const router = Router();
 const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, "");
@@ -109,7 +110,7 @@ router.post("/workspaces", requireCustomer, async (req: AuthRequest, res) => {
     const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
     if (name.length < 2 || name.length > 100) return res.status(400).json({ error: "Workspace name must be between 2 and 100 characters." });
     const baseSlug = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "workspace";
-    const slug = `${baseSlug}-${crypto.randomUUID().slice(0, 8)}`;
+    const slug = `${baseSlug}-${randomUUID().slice(0, 8)}`;
     const created = await supabase("/rest/v1/businesses?select=id,name,slug,status,created_at", {
       method: "POST",
       headers: { Prefer: "return=representation" },
