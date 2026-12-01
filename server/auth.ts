@@ -7,7 +7,7 @@ const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, "");
 const supabaseKey = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
 
 type AuthUser = { id: string; email?: string; user_metadata?: Record<string, unknown> };
-type AuthSession = { access_token?: string; refresh_token?: string; expires_at?: number; token_type?: string };
+type AuthSession = { access_token?: string; refresh_token?: string; expires_at?: number; expires_in?: number; token_type?: string };
 type SupabaseResponse = Record<string, unknown> & { session?: AuthSession; access_token?: string; refresh_token?: string; expires_at?: number; token_type?: string; user?: AuthUser };
 type AuthRequest = Request & { authUser?: AuthUser; accessToken?: string };
 
@@ -37,9 +37,29 @@ function sendError(res: Response, error: unknown) {
   return res.status(status).json({ error: error instanceof Error ? error.message : "Request failed." });
 }
 
+function cookieValue(req: Request, name: string) {
+  const item = (req.headers.cookie || "").split(";").map((value) => value.trim()).find((value) => value.startsWith(name + "="));
+  return item ? decodeURIComponent(item.slice(name.length + 1)) : "";
+}
 function bearer(req: Request) {
   const value = req.header("authorization") || "";
-  return value.startsWith("Bearer ") ? value.slice(7).trim() : "";
+  return value.startsWith("Bearer ") ? value.slice(7).trim() : cookieValue(req, "oneclick_access");
+}
+function setCustomerCookies(res: Response, session: AuthSession) {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  const accessMaxAge = Math.max(60, Math.min(3600, session.expires_in || 3600));
+  const cookies = [
+    `oneclick_access=${encodeURIComponent(session.access_token || "")}; HttpOnly; SameSite=Strict; Path=/api; Max-Age=${accessMaxAge}${secure}`,
+    `oneclick_refresh=${encodeURIComponent(session.refresh_token || "")}; HttpOnly; SameSite=Strict; Path=/api; Max-Age=2592000${secure}`,
+  ];
+  res.setHeader("Set-Cookie", cookies);
+}
+function clearCustomerCookies(res: Response) {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", [
+    `oneclick_access=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0${secure}`,
+    `oneclick_refresh=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0${secure}`,
+  ]);
 }
 
 export async function requireCustomer(req: AuthRequest, res: Response, next: NextFunction) {
@@ -88,7 +108,8 @@ router.post("/signup", async (req, res) => {
     if (password.length < 12) return res.status(400).json({ error: "Use a password with at least 12 characters." });
     const result = await supabase("/auth/v1/signup", { method: "POST", body: JSON.stringify({ email, password }) });
     const session: AuthSession = result.session ?? result;
-    return res.status(201).json({ user: result.user || null, session: session.access_token ? { access_token: session.access_token, refresh_token: session.refresh_token, expires_at: session.expires_at, token_type: session.token_type } : null, confirmationRequired: !session.access_token });
+    if (session.access_token) setCustomerCookies(res, session);
+    return res.status(201).json({ user: result.user || null, authenticated: Boolean(session.access_token), confirmationRequired: !session.access_token });
   } catch (error) { return sendError(res, error); }
 });
 
@@ -98,22 +119,26 @@ router.post("/login", async (req, res) => {
     const password = typeof req.body?.password === "string" ? req.body.password : "";
     if (!email || !password) return res.status(400).json({ error: "Email and password are required." });
     const result = await supabase("/auth/v1/token?grant_type=password", { method: "POST", body: JSON.stringify({ email, password }) });
-    return res.json({ user: result.user, session: { access_token: result.access_token, refresh_token: result.refresh_token, expires_at: result.expires_at, token_type: result.token_type } });
+    setCustomerCookies(res, result);
+    return res.json({ user: result.user, authenticated: true });
   } catch (error) { return sendError(res, error); }
 });
 
 router.post("/refresh", async (req, res) => {
   try {
-    const refreshToken = typeof req.body?.refresh_token === "string" ? req.body.refresh_token : "";
-    if (!refreshToken) return res.status(400).json({ error: "A refresh token is required." });
+    const refreshToken = typeof req.body?.refresh_token === "string" ? req.body.refresh_token : cookieValue(req, "oneclick_refresh");
+    if (!refreshToken) return res.status(401).json({ error: "Your session expired. Sign in again." });
     const result = await supabase("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) });
-    return res.json({ user: result.user, session: { access_token: result.access_token, refresh_token: result.refresh_token, expires_at: result.expires_at, token_type: result.token_type } });
+    setCustomerCookies(res, result);
+    return res.json({ user: result.user, authenticated: true });
   } catch (error) { return sendError(res, error); }
 });
 
 router.post("/logout", requireCustomer, async (req: AuthRequest, res) => {
-  try { await supabase("/auth/v1/logout", { method: "POST" }, req.accessToken); return res.json({ success: true }); }
-  catch (error) { return sendError(res, error); }
+  try { await supabase("/auth/v1/logout", { method: "POST" }, req.accessToken); }
+  catch (error) { clearCustomerCookies(res); return sendError(res, error); }
+  clearCustomerCookies(res);
+  return res.json({ success: true });
 });
 
 router.get("/me", requireCustomer, (req: AuthRequest, res) => res.json({ user: req.authUser }));
