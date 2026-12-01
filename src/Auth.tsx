@@ -5,7 +5,7 @@ import { clearSession, readSession, writeSession, type OneClickSession } from ".
 import "./auth.css";
 
 type Workspace = { id: string; name: string; slug: string; role: string };
-type AuthPayload = { user?: { id: string; email?: string }; session?: OneClickSession | null; confirmationRequired?: boolean };
+type AuthPayload = { user?: { id: string; email?: string }; authenticated?: boolean; confirmationRequired?: boolean };
 
 async function account<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
   const headers = new Headers(init.headers);
@@ -30,7 +30,7 @@ export function AuthPage() {
   useEffect(()=>{account<{configured:boolean}>("/api/account/config").then(x=>setConfigured(x.configured)).catch(()=>setConfigured(false));},[]);
   const continueWithSession=async(session:OneClickSession)=>{
     writeSession(session);
-    const result=await account<{workspaces:Workspace[]}>("/api/account/workspaces",{method:"GET"},session.access_token);
+    const result=await account<{workspaces:Workspace[]}>("/api/account/workspaces",{method:"GET"});
     if(result.workspaces.length){
       const chosen=result.workspaces[0];
       writeSession({...session,workspace_id:chosen.id});
@@ -44,7 +44,7 @@ export function AuthPage() {
         if(password!==confirm)throw new Error("Your passwords do not match.");
         if(password.length<12)throw new Error("Use at least 12 characters for a stronger password.");
         const result=await account<AuthPayload>("/api/account/signup",{method:"POST",body:JSON.stringify({email,password})});
-        if(result.session?.access_token){await continueWithSession(result.session);}
+        if(result.authenticated){await continueWithSession(result.user);}
         else{setNotice("Check your email for the confirmation link. Once confirmed, return here and sign in.");setMode("login");}
       }else{
         const result=await account<AuthPayload>("/api/account/login",{method:"POST",body:JSON.stringify({email,password})});
@@ -55,7 +55,7 @@ export function AuthPage() {
     finally{setBusy(false);}
   };
   const createWorkspace=async(e:FormEvent)=>{
-    e.preventDefault();const session=readSession();if(!session?.access_token){setError("Your session expired. Please sign in again.");setStage("account");return;}
+    e.preventDefault();const session=readSession();if(!session){setError("Your session expired. Please sign in again.");setStage("account");return;}
     setBusy(true);setError("");
     try{
       const result=await account<{workspace:Workspace}>("/api/account/workspaces",{method:"POST",body:JSON.stringify({name:workspaceName})},session.access_token);
@@ -91,24 +91,24 @@ export function ProtectedApp(){
   useEffect(()=>{
     let active=true;
     const boot=async()=>{
-      let session=readSession();
-      if(!session?.access_token){window.location.replace("/auth");return;}
+      let session=readSession()||{authenticated:true};
+      let user:{id:string;email?:string}|undefined;
       try{
-        const me=await account<{user:{id:string}}>("/api/account/me",{method:"GET"},session.access_token);
+        const me=await account<{user:{id:string;email?:string}}>("/api/account/me",{method:"GET"});
         if(!me.user?.id)throw new Error("Session expired");
+        user=me.user;
       }catch{
-        if(!session.refresh_token){clearSession();window.location.replace("/auth");return;}
         try{
-          const refreshed=await account<{session:OneClickSession}>("/api/account/refresh",{method:"POST",body:JSON.stringify({refresh_token:session.refresh_token})});
-          if(!refreshed.session?.access_token)throw new Error("Refresh failed");
-          session={...session,...refreshed.session};writeSession(session);
+          const refreshed=await account<{user:{id:string;email?:string};authenticated:boolean}>("/api/account/refresh",{method:"POST",body:JSON.stringify({})});
+          if(!refreshed.authenticated)throw new Error("Refresh failed");
+          user=refreshed.user;
         }catch{clearSession();window.location.replace("/auth");return;}
       }
       try{
-        const workspaces=await account<{workspaces:Workspace[]}>("/api/account/workspaces",{method:"GET"},session.access_token);
+        const workspaces=await account<{workspaces:Workspace[]}>("/api/account/workspaces",{method:"GET"});
         const selected=workspaces.workspaces.find(w=>w.id===session?.workspace_id)||workspaces.workspaces[0];
         if(!selected){window.location.replace("/auth?setup=workspace");return;}
-        if(selected.id!==session?.workspace_id){session={...session!,workspace_id:selected.id};writeSession(session);}
+        session={...session,authenticated:true,user,workspace_id:selected.id};writeSession(session);
         if(active)setStatus("ready");
       }catch{clearSession();window.location.replace("/auth");}
     };
