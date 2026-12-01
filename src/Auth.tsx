@@ -94,7 +94,7 @@ export function ProtectedApp(){
       let session=readSession();
       if(!session?.access_token){window.location.replace("/auth");return;}
       try{
-        let me=await account<{user:{id:string}}>("/api/account/me",{method:"GET"},session.access_token);
+        const me=await account<{user:{id:string}}>("/api/account/me",{method:"GET"},session.access_token);
         if(!me.user?.id)throw new Error("Session expired");
       }catch{
         if(!session.refresh_token){clearSession();window.location.replace("/auth");return;}
