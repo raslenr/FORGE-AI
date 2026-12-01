@@ -53,8 +53,20 @@ export default function AdminApp(){
     ]);
     setOverview(o);setPlans(p.plans);setProviders(v.providers);setAgents(a.agents);setEvents(l.events);
   },[]);
-  useEffect(()=>{request<{authenticated:boolean}>("/api/admin/auth/me").then(x=>setAuthenticated(x.authenticated)).catch(()=>setAuthenticated(false));},[]);
-  useEffect(()=>{if(authenticated){refresh().catch(e=>setError(e.message));}},[authenticated,refresh]);
+  useEffect(()=>{
+    let active=true;
+    request<{authenticated:boolean}>("/api/admin/auth/me")
+      .then(async x=>{
+        if(!active)return;
+        setAuthenticated(x.authenticated);
+        if(x.authenticated){
+          try{await refresh();}
+          catch(e){if(active)setError(e instanceof Error?e.message:"Could not load admin data.");}
+        }
+      })
+      .catch(()=>{if(active)setAuthenticated(false);});
+    return()=>{active=false;};
+  },[refresh]);
   const active=nav.find(x=>x.id===section)!;
   const groups=useMemo(()=>Array.from(new Set(nav.map(x=>x.group))),[]);
 
