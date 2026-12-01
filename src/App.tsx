@@ -3,7 +3,7 @@ import {
   Activity, ArrowRight, BarChart3, Bell, BookOpen, Bot, CalendarDays,
   CheckCircle2, ChevronDown, Circle,   Copy, Download, FileText,
   Globe2, ImagePlus, LayoutDashboard, Loader2, Menu, Megaphone,
-  MessageSquare, Plus, Rocket, Settings, ShieldCheck, Sparkles,
+  MessageSquare, Plus, Rocket, Settings, ShieldCheck, Sparkles, LogOut,
   Target, Trash2, WandSparkles, X,
 } from "lucide-react";
 import "./App.css";
@@ -425,7 +425,7 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <div className="topbar-left"><button className="mobile-menu-button icon-button" onClick={() => setMobileMenu(true)} aria-label="Open menu"><Menu size={21} /></button><div className="breadcrumb">Workspace <span>/</span> <strong>{labels[activePage] || t.settings}</strong></div></div>
-          <div className="topbar-right"><div className="system-status"><span /> AI systems operational</div><button className="topbar-avatar" title="Sign out" aria-label="Sign out" onClick={async () => { try { await fetch("/api/account/logout", { method: "POST", headers: authHeaders() }); } finally { clearSession(); window.location.assign("/auth"); } }}>↗</button></div>
+          <div className="topbar-right"><div className="system-status"><span /> AI systems operational</div><button className="topbar-avatar" title="Sign out" aria-label="Sign out" onClick={async () => { try { await fetch("/api/account/logout", { method: "POST", headers: authHeaders() }); } finally { clearSession(); window.location.assign("/auth"); } }}><LogOut size={16}/></button></div>
         </header>
         <div className="page-content">
           {activePage === "Overview" && <Overview onNavigate={setActivePage} />}
