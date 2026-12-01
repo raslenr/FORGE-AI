@@ -1,0 +1,27 @@
+name: 1click CI
+
+on:
+  push:
+    branches:
+      - feature/1click-admin-command-center
+  pull_request:
+    branches:
+      - feature/1click-admin-command-center
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: TypeScript and production build
+        run: npm run build
+      - name: ESLint
+        run: npm run lint
