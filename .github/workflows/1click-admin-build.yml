@@ -1,0 +1,23 @@
+name: 1click Admin Build
+on:
+  push:
+    branches:
+      - feature/1click-admin-command-center
+  pull_request:
+    branches:
+      - feature/functional-workspace
+      - main
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm install --no-package-lock
+      - name: Lint
+        run: npm run lint
+      - name: Production build
+        run: npm run build
