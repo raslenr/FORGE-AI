@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, Command, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Sparkles, X } from "lucide-react";
 import App from "./App";
-import { authHeaders, clearSession, readSession, writeSession, type OneClickSession } from "./auth-session";
+import { clearSession, readSession, writeSession, type OneClickSession } from "./auth-session";
 import "./auth.css";
 
 type Workspace = { id: string; name: string; slug: string; role: string };
