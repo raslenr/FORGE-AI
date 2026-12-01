@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity, Bot, Building2, Check, ChevronRight,
   CircleDollarSign, Clock3, Command, CreditCard, Gauge, KeyRound, LayoutDashboard,
@@ -45,16 +45,16 @@ export default function AdminApp(){
   const [error,setError]=useState("");
   const [mobileOpen,setMobileOpen]=useState(false);
 
-  const refresh=async()=>{
+  const refresh=useCallback(async()=>{
     const [o,p,v,a,l]=await Promise.all([
       request<Overview>("/api/admin/overview"),request<{plans:Plan[]}>("/api/admin/plans"),
       request<{providers:Provider[]}>("/api/admin/providers"),request<{agents:Agent[]}>("/api/admin/agents"),
       request<{events:AuditEvent[]}>("/api/admin/audit"),
     ]);
     setOverview(o);setPlans(p.plans);setProviders(v.providers);setAgents(a.agents);setEvents(l.events);
-  };
+  },[]);
   useEffect(()=>{request<{authenticated:boolean}>("/api/admin/auth/me").then(x=>setAuthenticated(x.authenticated)).catch(()=>setAuthenticated(false));},[]);
-  useEffect(()=>{if(authenticated){refresh().catch(e=>setError(e.message));}},[authenticated]);
+  useEffect(()=>{if(authenticated){refresh().catch(e=>setError(e.message));}},[authenticated,refresh]);
   const active=nav.find(x=>x.id===section)!;
   const groups=useMemo(()=>Array.from(new Set(nav.map(x=>x.group))),[]);
 
