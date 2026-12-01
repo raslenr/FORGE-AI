@@ -1,8 +1,5 @@
 export type OneClickSession = {
-  access_token: string;
-  refresh_token: string;
-  expires_at?: number;
-  token_type?: string;
+  authenticated?: boolean;
   user?: { id: string; email?: string };
   workspace_id?: string;
 };
@@ -15,7 +12,6 @@ export function clearSession() { sessionStorage.removeItem(SESSION_KEY); }
 export function authHeaders(extra?: HeadersInit): Headers {
   const headers = new Headers(extra);
   const session = readSession();
-  if (session?.access_token) headers.set("Authorization", `Bearer ${session.access_token}`);
   if (session?.workspace_id) headers.set("X-Workspace-Id", session.workspace_id);
   return headers;
 }
