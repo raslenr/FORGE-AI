@@ -7,10 +7,9 @@ import "./auth.css";
 type Workspace = { id: string; name: string; slug: string; role: string };
 type AuthPayload = { user?: { id: string; email?: string }; authenticated?: boolean; confirmationRequired?: boolean };
 
-async function account<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+async function account<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Content-Type", "application/json");
-  if (token) headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(path, { ...init, headers });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error((data as { error?: string }).error || "Something went wrong.");
@@ -58,7 +57,7 @@ export function AuthPage() {
     e.preventDefault();const session=readSession();if(!session){setError("Your session expired. Please sign in again.");setStage("account");return;}
     setBusy(true);setError("");
     try{
-      const result=await account<{workspace:Workspace}>("/api/account/workspaces",{method:"POST",body:JSON.stringify({name:workspaceName})},session.access_token);
+      const result=await account<{workspace:Workspace}>("/api/account/workspaces",{method:"POST",body:JSON.stringify({name:workspaceName})});
       writeSession({...session,workspace_id:result.workspace.id});
       window.location.assign("/app");
     }catch(err){setError(err instanceof Error?err.message:"Could not create your workspace.");}
