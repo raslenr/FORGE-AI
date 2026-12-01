@@ -40,13 +40,14 @@ async function askAI(system: string, user: string): Promise<string> {
 app.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
-    service: "FORGE AI",
+    service: "1click",
     aiConfigured: Boolean(ai),
     model,
     agents: 8,
   });
+});
 
-  app.get("/api/business", async (_req, res) => res.json({ business: await store.getBusiness() }));
+app.get("/api/business", async (_req, res) => res.json({ business: await store.getBusiness() }));
   app.put("/api/business", async (req, res) => {
     const body = req.body;
     if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -111,7 +112,7 @@ app.get("/api/health", (_req, res) => {
     if (!mission) return res.status(404).json({ error: "Mission not found." });
     return res.json({ mission });
   });
-});
+
 
 app.post("/api/test-ai", async (_req, res) => {
   try {
@@ -126,7 +127,10 @@ app.post("/api/test-ai", async (_req, res) => {
       error: error instanceof Error ? error.message : "AI request failed",
     });
 
-    app.post("/api/content/generate", async (req, res) => {
+  }
+});
+
+app.post("/api/content/generate", async (req, res) => {
       const body = req.body || {};
       const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
       if (prompt.length < 10) {
@@ -146,8 +150,7 @@ app.post("/api/test-ai", async (_req, res) => {
         return res.status(502).json({ error: error instanceof Error ? error.message : "Content generation failed." });
       }
     });
-  }
-});
+
 
 const specialists = [
   {
@@ -661,10 +664,14 @@ app.use((req, res, next) => {
     return next();
   }
 
-  res.sendFile(path.resolve("dist/index.html"));
+  if (req.path === "/admin" || req.path.startsWith("/admin/")) {
+    return res.sendFile(path.resolve("dist/admin/index.html"));
+  }
+
+  return res.sendFile(path.resolve("dist/index.html"));
 });
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`FORGE AI backend running at http://127.0.0.1:${PORT}`);
+  console.log(`1click backend running at http://127.0.0.1:${PORT}`);
   console.log(`AI configured: ${Boolean(ai)} | Model: ${model}`);
 });
 
