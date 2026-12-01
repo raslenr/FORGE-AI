@@ -11,6 +11,7 @@ type AdminState = { plans: Plan[]; providers: Provider[]; agents: AgentControl[]
 
 const router = Router();
 const statePath = path.resolve("data", "admin-control.json");
+const loginAttempts = new Map<string, { count: number; lockedUntil: number }>();
 const agentDefaults: AgentControl[] = [
   ["cmo","Chief Marketing Officer"],["market-intelligence","Market Intelligence Specialist"],
   ["brand-strategist","Brand Strategist"],["social-media","Social Media Director"],
@@ -86,7 +87,11 @@ function safeEqual(a:string,b:string) {
   const aa=Buffer.from(a), bb=Buffer.from(b);
   return aa.length===bb.length && timingSafeEqual(aa,bb);
 }
-function encryptionKey() { return createHash("sha256").update(sessionSecret()+"|1click-provider-v1").digest(); }
+function encryptionKey() {
+  const secret = process.env.ADMIN_ENCRYPTION_SECRET || "";
+  if (secret.length < 32) throw new Error("ADMIN_ENCRYPTION_SECRET must contain at least 32 characters.");
+  return createHash("sha256").update(secret+"|1click-provider-v1").digest();
+}
 function encrypt(value:string) {
   const iv=randomBytes(12), cipher=createCipheriv("aes-256-gcm",encryptionKey(),iv);
   const encrypted=Buffer.concat([cipher.update(value,"utf8"),cipher.final()]);
@@ -107,10 +112,19 @@ router.post("/auth/login", async (req,res) => {
   const password=typeof req.body?.password==="string"?req.body.password:"";
   const expectedEmail=(process.env.ADMIN_EMAIL||"").trim().toLowerCase();
   const expectedPassword=process.env.ADMIN_PASSWORD||"";
-  if (!expectedEmail || expectedPassword.length<16 || (process.env.ADMIN_SESSION_SECRET||"").length<32)
-    return res.status(503).json({error:"Admin is not configured. Set ADMIN_EMAIL, ADMIN_PASSWORD (16+ chars) and ADMIN_SESSION_SECRET (32+ chars)."});
-  if (!safeEqual(email,expectedEmail) || !safeEqual(password,expectedPassword))
+  if (!expectedEmail || expectedPassword.length<16 || (process.env.ADMIN_SESSION_SECRET||"").length<32 || (process.env.ADMIN_ENCRYPTION_SECRET||"").length<32)
+    return res.status(503).json({error:"Admin is not configured. Set ADMIN_EMAIL, ADMIN_PASSWORD (16+ chars), ADMIN_SESSION_SECRET and ADMIN_ENCRYPTION_SECRET (both 32+ chars)."});
+  const client = req.ip || req.socket.remoteAddress || "unknown";
+  const attempt = loginAttempts.get(client);
+  if (attempt && attempt.lockedUntil > Date.now()) return res.status(429).json({error:"Too many failed attempts. Try again in 15 minutes."});
+  if (!safeEqual(email,expectedEmail) || !safeEqual(password,expectedPassword)) {
+    const next = attempt && attempt.lockedUntil <= Date.now() ? {count:0,lockedUntil:0} : (attempt || {count:0,lockedUntil:0});
+    next.count += 1;
+    if (next.count >= 8) next.lockedUntil = Date.now() + 15*60*1000;
+    loginAttempts.set(client,next);
     return res.status(401).json({error:"Invalid admin credentials."});
+  }
+  loginAttempts.delete(client);
   const secure=process.env.NODE_ENV==="production" ? "; Secure" : "";
   res.setHeader("Set-Cookie","oneclick_admin="+encodeURIComponent(tokenFor(expectedEmail))+"; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=28800"+secure);
   await audit("admin.login","Owner signed in");
