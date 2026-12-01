@@ -1,0 +1,119 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Command, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Sparkles, X } from "lucide-react";
+import App from "./App";
+import { authHeaders, clearSession, readSession, writeSession, type OneClickSession } from "./auth-session";
+import "./auth.css";
+
+type Workspace = { id: string; name: string; slug: string; role: string };
+type AuthPayload = { user?: { id: string; email?: string }; session?: OneClickSession | null; confirmationRequired?: boolean };
+
+async function account<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("Content-Type", "application/json");
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(path, { ...init, headers });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error((data as { error?: string }).error || "Something went wrong.");
+  return data as T;
+}
+
+function Brand() { return <a className="auth-brand" href="/"><span><Command size={21}/></span><b>1click<small>AI MARKETING TEAM</small></b></a>; }
+
+export function AuthPage() {
+  const params = new URLSearchParams(window.location.search);
+  const [mode,setMode]=useState<"login"|"signup">(params.get("mode")==="signup"?"signup":"login");
+  const [stage,setStage]=useState<"account"|"workspace">(params.get("setup")==="workspace"?"workspace":"account");
+  const [email,setEmail]=useState(""); const [password,setPassword]=useState(""); const [confirm,setConfirm]=useState("");
+  const [workspaceName,setWorkspaceName]=useState(""); const [showPassword,setShowPassword]=useState(false);
+  const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [notice,setNotice]=useState("");
+  const [configured,setConfigured]=useState<boolean|null>(null);
+  useEffect(()=>{account<{configured:boolean}>("/api/account/config").then(x=>setConfigured(x.configured)).catch(()=>setConfigured(false));},[]);
+  const continueWithSession=async(session:OneClickSession)=>{
+    writeSession(session);
+    const result=await account<{workspaces:Workspace[]}>("/api/account/workspaces",{method:"GET"},session.access_token);
+    if(result.workspaces.length){
+      const chosen=result.workspaces[0];
+      writeSession({...session,workspace_id:chosen.id});
+      window.location.assign("/app");
+    }else{setStage("workspace");setNotice("Your account is ready. Create your business workspace to continue.");}
+  };
+  const submitAccount=async(e:FormEvent)=>{
+    e.preventDefault();setBusy(true);setError("");setNotice("");
+    try{
+      if(mode==="signup"){
+        if(password!==confirm)throw new Error("Your passwords do not match.");
+        if(password.length<12)throw new Error("Use at least 12 characters for a stronger password.");
+        const result=await account<AuthPayload>("/api/account/signup",{method:"POST",body:JSON.stringify({email,password})});
+        if(result.session?.access_token){await continueWithSession(result.session);}
+        else{setNotice("Check your email for the confirmation link. Once confirmed, return here and sign in.");setMode("login");}
+      }else{
+        const result=await account<AuthPayload>("/api/account/login",{method:"POST",body:JSON.stringify({email,password})});
+        if(!result.session?.access_token)throw new Error("Sign-in succeeded but no session was returned.");
+        await continueWithSession(result.session);
+      }
+    }catch(err){setError(err instanceof Error?err.message:"Unable to continue.");}
+    finally{setBusy(false);}
+  };
+  const createWorkspace=async(e:FormEvent)=>{
+    e.preventDefault();const session=readSession();if(!session?.access_token){setError("Your session expired. Please sign in again.");setStage("account");return;}
+    setBusy(true);setError("");
+    try{
+      const result=await account<{workspace:Workspace}>("/api/account/workspaces",{method:"POST",body:JSON.stringify({name:workspaceName})},session.access_token);
+      writeSession({...session,workspace_id:result.workspace.id});
+      window.location.assign("/app");
+    }catch(err){setError(err instanceof Error?err.message:"Could not create your workspace.");}
+    finally{setBusy(false);}
+  };
+  return <main className="auth-screen"><div className="auth-glow auth-glow-a"/><div className="auth-glow auth-glow-b"/>
+    <header className="auth-top"><Brand/><a href="/" className="back-home"><ArrowLeft size={15}/> Back to 1click</a></header>
+    <section className="auth-layout"><div className="auth-story"><div className="auth-kicker"><Sparkles size={14}/> YOUR BUSINESS, BACKED BY A FULL TEAM</div><h1>Make room for <em>better growth.</em></h1><p>One workspace for your brand, content, campaigns and eight coordinated AI marketing specialists.</p>
+      <div className="auth-benefits"><div><CheckCircle2/> One connected marketing workspace</div><div><CheckCircle2/> Your strategy and content in one place</div><div><CheckCircle2/> You approve every external action</div></div>
+      <div className="auth-trust"><ShieldCheck size={16}/> Your account is protected by Supabase Authentication.</div></div>
+      <section className="auth-card">
+        {stage==="workspace"?<><div className="auth-icon"><Command size={21}/></div><div className="auth-card-kicker">ONE LAST STEP</div><h2>Create your workspace</h2><p>Give your business a home. You can add more team members later.</p>
+          <form onSubmit={createWorkspace} className="auth-form"><label>Business or workspace name<input value={workspaceName} onChange={e=>setWorkspaceName(e.target.value)} required minLength={2} maxLength={100} placeholder="e.g. Studio Nova"/></label>{error&&<div className="auth-error"><X size={15}/>{error}</div>}{notice&&<div className="auth-notice"><CheckCircle2 size={15}/>{notice}</div>}<button disabled={busy}>{busy?"Creating workspace…":<>Create workspace <ArrowRight size={16}/></>}</button></form>
+        </>:<><div className="auth-icon"><LockKeyhole size={21}/></div><div className="auth-card-kicker">{mode==="signup"?"START YOUR WORKSPACE":"WELCOME BACK"}</div><h2>{mode==="signup"?"Create your account":"Sign in to 1click"}</h2><p>{mode==="signup"?"Start building your business with a coordinated AI marketing team.":"Continue to your business workspace."}</p>
+          <div className="auth-tabs"><button type="button" className={mode==="login"?"active":""} onClick={()=>{setMode("login");setError("");setNotice("");}}>Sign in</button><button type="button" className={mode==="signup"?"active":""} onClick={()=>{setMode("signup");setError("");setNotice("");}}>Create account</button></div>
+          <form onSubmit={submitAccount} className="auth-form"><label>Email address<div className="auth-input-icon"><Mail size={16}/><input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="you@company.com"/></div></label><label>Password<div className="auth-input-icon"><LockKeyhole size={16}/><input type={showPassword?"text":"password"} autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} required minLength={mode==="signup"?12:1} placeholder={mode==="signup"?"At least 12 characters":"Your password"}/><button type="button" className="password-toggle" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?"Hide password":"Show password"}>{showPassword?<EyeOff size={16}/>:<Eye size={16}/>}</button></div></label>
+            {mode==="signup"&&<label>Confirm password<input type="password" autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)} required minLength={12} placeholder="Enter your password again"/></label>}
+            {error&&<div className="auth-error"><X size={15}/>{error}</div>}{notice&&<div className="auth-notice"><CheckCircle2 size={15}/>{notice}</div>}
+            {!configured&&<div className="auth-error"><X size={15}/>Customer authentication is not configured. Check SUPABASE_URL and SUPABASE_ANON_KEY in the server environment.</div>}
+            <button disabled={busy||!configured}>{busy?"Please wait…":<>{mode==="signup"?"Create your account":"Sign in"} <ArrowRight size={16}/></>}</button>
+          </form><div className="auth-secure"><ShieldCheck size={14}/> Encrypted session · Secure account access</div>
+        </>}
+      </section>
+    </section><footer className="auth-footer">1click · Your business deserves a full marketing team.</footer>
+  </main>;
+}
+
+export function ProtectedApp(){
+  const [status,setStatus]=useState<"checking"|"ready">("checking");
+  useEffect(()=>{
+    let active=true;
+    const boot=async()=>{
+      let session=readSession();
+      if(!session?.access_token){window.location.replace("/auth");return;}
+      try{
+        let me=await account<{user:{id:string}}>("/api/account/me",{method:"GET"},session.access_token);
+        if(!me.user?.id)throw new Error("Session expired");
+      }catch{
+        if(!session.refresh_token){clearSession();window.location.replace("/auth");return;}
+        try{
+          const refreshed=await account<{session:OneClickSession}>("/api/account/refresh",{method:"POST",body:JSON.stringify({refresh_token:session.refresh_token})});
+          if(!refreshed.session?.access_token)throw new Error("Refresh failed");
+          session={...session,...refreshed.session};writeSession(session);
+        }catch{clearSession();window.location.replace("/auth");return;}
+      }
+      try{
+        const workspaces=await account<{workspaces:Workspace[]}>("/api/account/workspaces",{method:"GET"},session.access_token);
+        const selected=workspaces.workspaces.find(w=>w.id===session?.workspace_id)||workspaces.workspaces[0];
+        if(!selected){window.location.replace("/auth?setup=workspace");return;}
+        if(selected.id!==session?.workspace_id){session={...session!,workspace_id:selected.id};writeSession(session);}
+        if(active)setStatus("ready");
+      }catch{clearSession();window.location.replace("/auth");}
+    };
+    void boot();return()=>{active=false;};
+  },[]);
+  if(status!=="ready")return <div className="auth-loading"><div className="auth-spinner"/><span>SECURING YOUR WORKSPACE</span></div>;
+  return <App/>;
+}
