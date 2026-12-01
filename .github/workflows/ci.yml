@@ -3,7 +3,9 @@ name: 1click CI
 on:
   push:
     branches:
-      - feature/1click-admin-command-center
+      - feature/1click-saas-foundation-2026-12-01
+      - feature/functional-workspace
+      - main
   pull_request:
     branches:
       - feature/1click-admin-command-center

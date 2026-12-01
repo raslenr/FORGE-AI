@@ -147,7 +147,7 @@ router.get("/overview", async (_req,res) => {
     workspace:{ missions:missions.length, contentAssets:content.length, reports:reports.length },
     customers:{ value:null, status:"not_connected", note:"Multi-tenant customer identity is not implemented yet." },
     billing:{ mrrTnd:null, revenueTnd:null, paidSubscriptions:null, status:"not_connected", note:"No payment provider or subscription ledger is connected. No revenue is fabricated." },
-    infrastructure:{ status:"prototype_storage", note:"Current application data uses local JSON storage; not suitable for million-user production." },
+    infrastructure:{ status:"prototype_storage", note:"Workspace records are isolated by authenticated business ID in local JSON prototype storage; use shared durable storage before production scaling." },
     updatedAt:new Date().toISOString()
   });
 });

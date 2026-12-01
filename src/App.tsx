@@ -3,10 +3,11 @@ import {
   Activity, ArrowRight, BarChart3, Bell, BookOpen, Bot, CalendarDays,
   CheckCircle2, ChevronDown, Circle,   Copy, Download, FileText,
   Globe2, ImagePlus, LayoutDashboard, Loader2, Menu, Megaphone,
-  MessageSquare, Plus, Rocket, Settings, ShieldCheck, Sparkles,
+  MessageSquare, Plus, Rocket, Settings, ShieldCheck, Sparkles, LogOut,
   Target, Trash2, WandSparkles, X,
 } from "lucide-react";
 import "./App.css";
+import { authHeaders, clearSession } from "./auth-session";
 
 type RecordItem = Record<string, unknown> & { id: string };
 type AgentStatus = "pending" | "working" | "completed" | "revision";
@@ -36,7 +37,7 @@ const translations = {
 };
 
 async function api<T = unknown>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(url, options);
+  const response = await fetch(url, { ...options, headers: authHeaders(options?.headers) });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error((payload as { error?: string }).error || `Request failed (${response.status})`);
   return payload as T;
@@ -424,7 +425,7 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <div className="topbar-left"><button className="mobile-menu-button icon-button" onClick={() => setMobileMenu(true)} aria-label="Open menu"><Menu size={21} /></button><div className="breadcrumb">Workspace <span>/</span> <strong>{labels[activePage] || t.settings}</strong></div></div>
-          <div className="topbar-right"><div className="system-status"><span /> AI systems operational</div><button className="topbar-avatar">F</button></div>
+          <div className="topbar-right"><div className="system-status"><span /> AI systems operational</div><button className="topbar-avatar" title="Sign out" aria-label="Sign out" onClick={async () => { try { await fetch("/api/account/logout", { method: "POST", headers: authHeaders() }); } finally { clearSession(); window.location.assign("/auth"); } }}><LogOut size={16}/></button></div>
         </header>
         <div className="page-content">
           {activePage === "Overview" && <Overview onNavigate={setActivePage} />}
@@ -503,7 +504,7 @@ function Missions({ language, setLanguage, notify }: { language: keyof typeof tr
     setRunning(true); setError(""); setReport(""); setAudit(""); setMissionId(""); setCompletedCount(0);
     setAgents(initialAgents); setMissionMessage("Connecting to your FORGE AI department...");
     try {
-      const response = await fetch("/api/missions/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+      const response = await fetch("/api/missions/stream", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(form) });
       if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error || "Server error");
       if (!response.body) throw new Error("The server did not provide a live response.");
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; let finalReport = "";
@@ -668,7 +669,7 @@ function Reports({ notify }: { notify: (text: string) => void }) {
 }
 
 function SettingsModule({ language, setLanguage, notify }: { language: keyof typeof translations; setLanguage: (language: keyof typeof translations) => void; notify: (text: string) => void }) {
-  return <><PageHeader eyebrow="WORKSPACE SETTINGS" title="Settings" subtitle="Configure workspace language and review platform status." /><div className="module-grid"><section className="panel module-panel"><div className="panel-heading"><div><div className="section-kicker">LANGUAGE</div><h2>Workspace language</h2></div></div><label className="field"><span>Display and AI output language</span><select value={language} onChange={(e) => { setLanguage(e.target.value as keyof typeof translations); notify("Workspace language updated."); }}><option>English</option><option>French</option><option>Arabic</option></select></label></section><section className="panel module-panel"><div className="panel-heading"><div><div className="section-kicker">SYSTEM STATUS</div><h2>Integration boundaries</h2></div></div><div className="settings-row"><Globe2 size={18} /><div><strong>AI backend</strong><span>Server-side API configuration is required.</span></div></div><div className="settings-row"><Megaphone size={18} /><div><strong>Advertising</strong><span>No platform integration or spending connection is enabled.</span></div></div><div className="settings-row"><ShieldCheck size={18} /><div><strong>Persistence</strong><span>Local atomic JSON storage is active.</span></div></div></section></div></>;
+  return <><PageHeader eyebrow="WORKSPACE SETTINGS" title="Settings" subtitle="Configure workspace language and review platform status." /><div className="module-grid"><section className="panel module-panel"><div className="panel-heading"><div><div className="section-kicker">LANGUAGE</div><h2>Workspace language</h2></div></div><label className="field"><span>Display and AI output language</span><select value={language} onChange={(e) => { setLanguage(e.target.value as keyof typeof translations); notify("Workspace language updated."); }}><option>English</option><option>French</option><option>Arabic</option></select></label></section><section className="panel module-panel"><div className="panel-heading"><div><div className="section-kicker">SYSTEM STATUS</div><h2>Integration boundaries</h2></div></div><div className="settings-row"><Globe2 size={18} /><div><strong>AI backend</strong><span>Server-side API configuration is required.</span></div></div><div className="settings-row"><Megaphone size={18} /><div><strong>Advertising</strong><span>No platform integration or spending connection is enabled.</span></div></div><div className="settings-row"><ShieldCheck size={18} /><div><strong>Persistence</strong><span>Workspace-scoped local JSON prototype storage is active; production database migration is still required.</span></div></div></section></div></>;
 }
 
 export default App;

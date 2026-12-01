@@ -7,6 +7,7 @@ import path from "node:path";
 import { generateAndSaveCreative, type GeneratedAsset } from "./creative";
 import * as store from "./store";
 import adminRouter from "./admin";
+import accountRouter, { requireWorkspace } from "./auth";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -14,6 +15,13 @@ const PORT = Number(process.env.PORT || 3001);
 app.use(cors({ origin: ["http://localhost:5173", "http://127.0.0.1:5173"] }));
 app.use(express.json({ limit: "1mb" }));
 app.use("/api/admin", adminRouter);
+app.use("/api/account", accountRouter);
+
+app.use("/api", (req, res, next) => {
+  if (req.originalUrl.startsWith("/api/account") || req.originalUrl.startsWith("/api/admin") || req.originalUrl.startsWith("/api/health")) return next();
+  return requireWorkspace(req, res, next);
+});
+
 app.use("/generated-assets", express.static(path.resolve("generated-assets")));
 
 const apiKey = process.env.API_KEY;
