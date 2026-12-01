@@ -48,70 +48,70 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.get("/api/business", async (_req, res) => res.json({ business: await store.getBusiness() }));
-  app.put("/api/business", async (req, res) => {
+app.put("/api/business", async (req, res) => {
+  const body = req.body;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return res.status(400).json({ error: "A valid business profile is required." });
+  }
+  return res.json({ success: true, business: await store.saveBusiness(body) });
+});
+
+app.get("/api/brand", async (_req, res) => res.json({ brand: await store.getBrand() }));
+app.put("/api/brand", async (req, res) => {
+  const body = req.body;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return res.status(400).json({ error: "A valid brand profile is required." });
+  }
+  return res.json({ success: true, brand: await store.saveBrand(body) });
+});
+
+const registerCrud = (
+  route: string,
+  key: "content" | "calendar" | "campaigns" | "analytics" | "reports" | "approvals"
+) => {
+  app.get(`/api/${route}`, async (_req, res) => res.json({ items: await store.list(key) }));
+  app.get(`/api/${route}/:id`, async (req, res) => {
+    const item = await store.getById(key, req.params.id);
+    if (!item) return res.status(404).json({ error: "Item not found." });
+    return res.json({ item });
+  });
+  app.post(`/api/${route}`, async (req, res) => {
     const body = req.body;
     if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return res.status(400).json({ error: "A valid business profile is required." });
+      return res.status(400).json({ error: "A valid item is required." });
     }
-    return res.json({ success: true, business: await store.saveBusiness(body) });
+    const item = await store.create(key, body);
+    return res.status(201).json({ success: true, item });
   });
-
-  app.get("/api/brand", async (_req, res) => res.json({ brand: await store.getBrand() }));
-  app.put("/api/brand", async (req, res) => {
+  app.put(`/api/${route}/:id`, async (req, res) => {
     const body = req.body;
     if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return res.status(400).json({ error: "A valid brand profile is required." });
+      return res.status(400).json({ error: "A valid item is required." });
     }
-    return res.json({ success: true, brand: await store.saveBrand(body) });
+    const item = await store.update(key, req.params.id, body);
+    if (!item) return res.status(404).json({ error: "Item not found." });
+    return res.json({ success: true, item });
   });
-
-  const registerCrud = (
-    route: string,
-    key: "content" | "calendar" | "campaigns" | "analytics" | "reports" | "approvals"
-  ) => {
-    app.get(`/api/${route}`, async (_req, res) => res.json({ items: await store.list(key) }));
-    app.get(`/api/${route}/:id`, async (req, res) => {
-      const item = await store.getById(key, req.params.id);
-      if (!item) return res.status(404).json({ error: "Item not found." });
-      return res.json({ item });
-    });
-    app.post(`/api/${route}`, async (req, res) => {
-      const body = req.body;
-      if (!body || typeof body !== "object" || Array.isArray(body)) {
-        return res.status(400).json({ error: "A valid item is required." });
-      }
-      const item = await store.create(key, body);
-      return res.status(201).json({ success: true, item });
-    });
-    app.put(`/api/${route}/:id`, async (req, res) => {
-      const body = req.body;
-      if (!body || typeof body !== "object" || Array.isArray(body)) {
-        return res.status(400).json({ error: "A valid item is required." });
-      }
-      const item = await store.update(key, req.params.id, body);
-      if (!item) return res.status(404).json({ error: "Item not found." });
-      return res.json({ success: true, item });
-    });
-    app.delete(`/api/${route}/:id`, async (req, res) => {
-      const deleted = await store.remove(key, req.params.id);
-      if (!deleted) return res.status(404).json({ error: "Item not found." });
-      return res.json({ success: true });
-    });
-  };
-
-  registerCrud("content", "content");
-  registerCrud("calendar", "calendar");
-  registerCrud("campaigns", "campaigns");
-  registerCrud("analytics", "analytics");
-  registerCrud("reports", "reports");
-  registerCrud("approvals", "approvals");
-
-  app.get("/api/missions", async (_req, res) => res.json({ missions: await store.list("missions") }));
-  app.get("/api/missions/:id", async (req, res) => {
-    const mission = await store.getById("missions", req.params.id);
-    if (!mission) return res.status(404).json({ error: "Mission not found." });
-    return res.json({ mission });
+  app.delete(`/api/${route}/:id`, async (req, res) => {
+    const deleted = await store.remove(key, req.params.id);
+    if (!deleted) return res.status(404).json({ error: "Item not found." });
+    return res.json({ success: true });
   });
+};
+
+registerCrud("content", "content");
+registerCrud("calendar", "calendar");
+registerCrud("campaigns", "campaigns");
+registerCrud("analytics", "analytics");
+registerCrud("reports", "reports");
+registerCrud("approvals", "approvals");
+
+app.get("/api/missions", async (_req, res) => res.json({ missions: await store.list("missions") }));
+app.get("/api/missions/:id", async (req, res) => {
+  const mission = await store.getById("missions", req.params.id);
+  if (!mission) return res.status(404).json({ error: "Mission not found." });
+  return res.json({ mission });
+});
 
 
 app.post("/api/test-ai", async (_req, res) => {
@@ -131,26 +131,25 @@ app.post("/api/test-ai", async (_req, res) => {
 });
 
 app.post("/api/content/generate", async (req, res) => {
-      const body = req.body || {};
-      const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-      if (prompt.length < 10) {
-        return res.status(400).json({ error: "A content brief of at least 10 characters is required." });
-      }
-      if (!ai) {
-        return res.status(503).json({ error: "AI is not configured. Check your server .env settings." });
-      }
-      const brand = await store.getBrand();
-      const business = await store.getBusiness();
-      const system = `You are FORGE AI's content specialist. Create high-quality, actionable ${body.contentType || "marketing"} content. Use the supplied brand context and never invent products, prices, customers or performance claims. Respond in ${body.language || "English"}.`;
-      const user = `BUSINESS: ${JSON.stringify(business)}\nBRAND: ${JSON.stringify(brand)}\nPLATFORM: ${body.platform || "General"}\nTONE: ${body.tone || "Professional"}\nAUDIENCE: ${body.audience || "Not specified"}\nOBJECTIVE: ${body.objective || "Not specified"}\nLENGTH: ${body.length || "Medium"}\nBRIEF: ${prompt}`;
-      try {
-        const content = await askAI(system, user);
-        return res.json({ success: true, content });
-      } catch (error) {
-        return res.status(502).json({ error: error instanceof Error ? error.message : "Content generation failed." });
-      }
+const body = req.body || {};
+const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+if (prompt.length < 10) {
+  return res.status(400).json({ error: "A content brief of at least 10 characters is required." });
+}
+if (!ai) {
+  return res.status(503).json({ error: "AI is not configured. Check your server .env settings." });
+}
+const brand = await store.getBrand();
+const business = await store.getBusiness();
+const system = `You are FORGE AI's content specialist. Create high-quality, actionable ${body.contentType || "marketing"} content. Use the supplied brand context and never invent products, prices, customers or performance claims. Respond in ${body.language || "English"}.`;
+const user = `BUSINESS: ${JSON.stringify(business)}\nBRAND: ${JSON.stringify(brand)}\nPLATFORM: ${body.platform || "General"}\nTONE: ${body.tone || "Professional"}\nAUDIENCE: ${body.audience || "Not specified"}\nOBJECTIVE: ${body.objective || "Not specified"}\nLENGTH: ${body.length || "Medium"}\nBRIEF: ${prompt}`;
+try {
+  const content = await askAI(system, user);
+  return res.json({ success: true, content });
+} catch (error) {
+  return res.status(502).json({ error: error instanceof Error ? error.message : "Content generation failed." });
+}
     });
-
 
 const specialists = [
   {
