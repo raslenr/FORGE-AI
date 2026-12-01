@@ -91,7 +91,7 @@ export function ProtectedApp(){
   useEffect(()=>{
     let active=true;
     const boot=async()=>{
-      let session=readSession()||{authenticated:true};
+      let session:OneClickSession=readSession()||{authenticated:true};
       let user:{id:string;email?:string}|undefined;
       try{
         const me=await account<{user:{id:string;email?:string}}>("/api/account/me",{method:"GET"});
