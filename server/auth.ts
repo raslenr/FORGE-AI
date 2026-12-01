@@ -6,13 +6,15 @@ const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, "");
 const supabaseKey = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
 
 type AuthUser = { id: string; email?: string; user_metadata?: Record<string, unknown> };
+type AuthSession = { access_token?: string; refresh_token?: string; expires_at?: number; token_type?: string };
+type SupabaseResponse = Record<string, unknown> & { session?: AuthSession; access_token?: string; refresh_token?: string; expires_at?: number; token_type?: string; user?: AuthUser };
 type AuthRequest = Request & { authUser?: AuthUser; accessToken?: string };
 
 function configured() {
   return Boolean(supabaseUrl && supabaseKey);
 }
 
-async function supabase(path: string, init: RequestInit = {}, accessToken?: string) {
+async function supabase(path: string, init: RequestInit = {}, accessToken?: string): Promise<SupabaseResponse> {
   if (!configured()) throw new Error("Supabase Auth is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY.");
   const headers = new Headers(init.headers);
   headers.set("apikey", supabaseKey!);
@@ -26,7 +28,7 @@ async function supabase(path: string, init: RequestInit = {}, accessToken?: stri
     error.status = response.status;
     throw error;
   }
-  return body as Record<string, any>;
+  return body as SupabaseResponse;
 }
 
 function sendError(res: Response, error: unknown) {
@@ -62,7 +64,7 @@ router.post("/signup", async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address." });
     if (password.length < 12) return res.status(400).json({ error: "Use a password with at least 12 characters." });
     const result = await supabase("/auth/v1/signup", { method: "POST", body: JSON.stringify({ email, password }) });
-    const session = result.session && typeof result.session === "object" ? result.session as Record<string, any> : result;
+    const session: AuthSession = result.session ?? result;
     return res.status(201).json({ user: result.user || null, session: session.access_token ? { access_token: session.access_token, refresh_token: session.refresh_token, expires_at: session.expires_at, token_type: session.token_type } : null, confirmationRequired: !session.access_token });
   } catch (error) { return sendError(res, error); }
 });
