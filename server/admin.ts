@@ -118,7 +118,7 @@ router.post("/auth/login", async (req,res) => {
   const attempt = loginAttempts.get(client);
   if (attempt && attempt.lockedUntil > Date.now()) return res.status(429).json({error:"Too many failed attempts. Try again in 15 minutes."});
   if (!safeEqual(email,expectedEmail) || !safeEqual(password,expectedPassword)) {
-    const next = attempt && attempt.lockedUntil <= Date.now() ? {count:0,lockedUntil:0} : (attempt || {count:0,lockedUntil:0});
+    const next = attempt && attempt.lockedUntil > 0 && attempt.lockedUntil <= Date.now() ? {count:0,lockedUntil:0} : (attempt || {count:0,lockedUntil:0});
     next.count += 1;
     if (next.count >= 8) next.lockedUntil = Date.now() + 15*60*1000;
     loginAttempts.set(client,next);
