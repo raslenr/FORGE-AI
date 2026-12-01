@@ -1,0 +1,124 @@
+import { Router, type NextFunction, type Request, type Response } from "express";
+
+const router = Router();
+const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, "");
+const supabaseKey = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
+
+type AuthUser = { id: string; email?: string; user_metadata?: Record<string, unknown> };
+type AuthRequest = Request & { authUser?: AuthUser; accessToken?: string };
+
+function configured() {
+  return Boolean(supabaseUrl && supabaseKey);
+}
+
+async function supabase(path: string, init: RequestInit = {}, accessToken?: string) {
+  if (!configured()) throw new Error("Supabase Auth is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY.");
+  const headers = new Headers(init.headers);
+  headers.set("apikey", supabaseKey!);
+  headers.set("Content-Type", "application/json");
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+  const response = await fetch(`${supabaseUrl}${path}`, { ...init, headers });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = typeof body.message === "string" ? body.message : typeof body.msg === "string" ? body.msg : typeof body.error_description === "string" ? body.error_description : typeof body.error === "string" ? body.error : "Supabase request failed.";
+    const error = new Error(message) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
+  }
+  return body as Record<string, any>;
+}
+
+function sendError(res: Response, error: unknown) {
+  const status = typeof error === "object" && error && "status" in error && typeof error.status === "number" ? error.status : 500;
+  return res.status(status).json({ error: error instanceof Error ? error.message : "Request failed." });
+}
+
+function bearer(req: Request) {
+  const value = req.header("authorization") || "";
+  return value.startsWith("Bearer ") ? value.slice(7).trim() : "";
+}
+
+export async function requireCustomer(req: AuthRequest, res: Response, next: NextFunction) {
+  const token = bearer(req);
+  if (!token) return res.status(401).json({ error: "Sign in to access your workspace." });
+  try {
+    const user = await supabase("/auth/v1/user", { method: "GET" }, token) as AuthUser;
+    if (!user.id) return res.status(401).json({ error: "Your session is invalid. Sign in again." });
+    req.authUser = user;
+    req.accessToken = token;
+    return next();
+  } catch {
+    return res.status(401).json({ error: "Your session is invalid or expired. Sign in again." });
+  }
+}
+
+router.get("/config", (_req, res) => res.json({ configured: configured() }));
+
+router.post("/signup", async (req, res) => {
+  try {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address." });
+    if (password.length < 12) return res.status(400).json({ error: "Use a password with at least 12 characters." });
+    const result = await supabase("/auth/v1/signup", { method: "POST", body: JSON.stringify({ email, password }) });
+    return res.status(201).json({ user: result.user || null, session: result.access_token ? { access_token: result.access_token, refresh_token: result.refresh_token, expires_at: result.expires_at, token_type: result.token_type } : null, confirmationRequired: !result.access_token });
+  } catch (error) { return sendError(res, error); }
+});
+
+router.post("/login", async (req, res) => {
+  try {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!email || !password) return res.status(400).json({ error: "Email and password are required." });
+    const result = await supabase("/auth/v1/token?grant_type=password", { method: "POST", body: JSON.stringify({ email, password }) });
+    return res.json({ user: result.user, session: { access_token: result.access_token, refresh_token: result.refresh_token, expires_at: result.expires_at, token_type: result.token_type } });
+  } catch (error) { return sendError(res, error); }
+});
+
+router.post("/refresh", async (req, res) => {
+  try {
+    const refreshToken = typeof req.body?.refresh_token === "string" ? req.body.refresh_token : "";
+    if (!refreshToken) return res.status(400).json({ error: "A refresh token is required." });
+    const result = await supabase("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) });
+    return res.json({ user: result.user, session: { access_token: result.access_token, refresh_token: result.refresh_token, expires_at: result.expires_at, token_type: result.token_type } });
+  } catch (error) { return sendError(res, error); }
+});
+
+router.post("/logout", requireCustomer, async (req: AuthRequest, res) => {
+  try { await supabase("/auth/v1/logout", { method: "POST" }, req.accessToken); return res.json({ success: true }); }
+  catch (error) { return sendError(res, error); }
+});
+
+router.get("/me", requireCustomer, (req: AuthRequest, res) => res.json({ user: req.authUser }));
+
+router.get("/workspaces", requireCustomer, async (req: AuthRequest, res) => {
+  try {
+    const memberships = await supabase("/rest/v1/business_memberships?select=business_id,role&order=created_at.asc", { method: "GET" }, req.accessToken) as unknown as Array<{ business_id: string; role: string }>;
+    if (!memberships.length) return res.json({ workspaces: [] });
+    const ids = memberships.map((item) => item.business_id).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+    if (!ids.length) return res.json({ workspaces: [] });
+    const filter = encodeURIComponent(`in.(${ids.join(",")})`);
+    const businesses = await supabase(`/rest/v1/businesses?select=id,name,slug,status,created_at&id=${filter}&order=created_at.asc`, { method: "GET" }, req.accessToken) as unknown as Array<Record<string, unknown>>;
+    const roles = new Map(memberships.map((item) => [item.business_id, item.role]));
+    return res.json({ workspaces: businesses.map((business) => ({ ...business, role: roles.get(String(business.id)) || "member" })) });
+  } catch (error) { return sendError(res, error); }
+});
+
+router.post("/workspaces", requireCustomer, async (req: AuthRequest, res) => {
+  try {
+    const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+    if (name.length < 2 || name.length > 100) return res.status(400).json({ error: "Workspace name must be between 2 and 100 characters." });
+    const baseSlug = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "workspace";
+    const slug = `${baseSlug}-${crypto.randomUUID().slice(0, 8)}`;
+    const created = await supabase("/rest/v1/businesses?select=id,name,slug,status,created_at", {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ name, slug, owner_user_id: req.authUser!.id }),
+    }, req.accessToken) as unknown as Array<Record<string, unknown>>;
+    const workspace = created[0];
+    if (!workspace) return res.status(502).json({ error: "Workspace creation did not return a record." });
+    return res.status(201).json({ workspace: { ...workspace, role: "owner" } });
+  } catch (error) { return sendError(res, error); }
+});
+
+export default router;
