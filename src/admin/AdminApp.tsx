@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
-  Activity, ArrowDownRight, ArrowUpRight, Bot, Building2, Check, ChevronRight,
+  Activity, Bot, Building2, Check, ChevronRight,
   CircleDollarSign, Clock3, Command, CreditCard, Gauge, KeyRound, LayoutDashboard,
-  LockKeyhole, LogOut, Menu, Plus, RefreshCw, Save, Search, Server, Settings2,
+  LockKeyhole, LogOut, Menu, Plus, RefreshCw, Save, Server,
   ShieldCheck, Sparkles, Users, X, Zap,
 } from "lucide-react";
 
