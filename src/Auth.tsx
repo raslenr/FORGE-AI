@@ -27,7 +27,8 @@ export function AuthPage() {
   const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [notice,setNotice]=useState("");
   const [configured,setConfigured]=useState<boolean|null>(null);
   useEffect(()=>{account<{configured:boolean}>("/api/account/config").then(x=>setConfigured(x.configured)).catch(()=>setConfigured(false));},[]);
-  const continueWithSession=async(session:OneClickSession)=>{
+  const continueWithSession=async(user?: {id:string;email?:string})=>{
+    const session:OneClickSession={authenticated:true,user};
     writeSession(session);
     const result=await account<{workspaces:Workspace[]}>("/api/account/workspaces",{method:"GET"});
     if(result.workspaces.length){
@@ -47,8 +48,8 @@ export function AuthPage() {
         else{setNotice("Check your email for the confirmation link. Once confirmed, return here and sign in.");setMode("login");}
       }else{
         const result=await account<AuthPayload>("/api/account/login",{method:"POST",body:JSON.stringify({email,password})});
-        if(!result.session?.access_token)throw new Error("Sign-in succeeded but no session was returned.");
-        await continueWithSession(result.session);
+        if(!result.authenticated)throw new Error("Sign-in did not create a valid session.");
+        await continueWithSession(result.user);
       }
     }catch(err){setError(err instanceof Error?err.message:"Unable to continue.");}
     finally{setBusy(false);}
