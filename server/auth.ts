@@ -1,5 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { randomUUID } from "node:crypto";
+import { runWithWorkspace } from "./store";
 
 const router = Router();
 const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, "");
@@ -53,6 +54,28 @@ export async function requireCustomer(req: AuthRequest, res: Response, next: Nex
   } catch {
     return res.status(401).json({ error: "Your session is invalid or expired. Sign in again." });
   }
+}
+
+
+const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export async function requireWorkspace(req: AuthRequest, res: Response, next: NextFunction) {
+  return requireCustomer(req, res, async () => {
+    const workspaceId = req.header("x-workspace-id") || "";
+    if (!workspaceIdPattern.test(workspaceId)) return res.status(400).json({ error: "Select a valid business workspace." });
+    try {
+      const memberships = await supabase(
+        `/rest/v1/business_memberships?select=business_id&user_id=eq.${encodeURIComponent(req.authUser!.id)}&business_id=eq.${workspaceId}`,
+        { method: "GET" },
+        req.accessToken,
+      ) as unknown as Array<{ business_id: string }>;
+      if (!Array.isArray(memberships) || !memberships.some((item) => item.business_id === workspaceId)) {
+        return res.status(403).json({ error: "You do not have access to this workspace." });
+      }
+      return runWithWorkspace(workspaceId, next);
+    } catch (error) {
+      return sendError(res, error);
+    }
+  });
 }
 
 router.get("/config", (_req, res) => res.json({ configured: configured() }));
