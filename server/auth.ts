@@ -62,7 +62,8 @@ router.post("/signup", async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address." });
     if (password.length < 12) return res.status(400).json({ error: "Use a password with at least 12 characters." });
     const result = await supabase("/auth/v1/signup", { method: "POST", body: JSON.stringify({ email, password }) });
-    return res.status(201).json({ user: result.user || null, session: result.access_token ? { access_token: result.access_token, refresh_token: result.refresh_token, expires_at: result.expires_at, token_type: result.token_type } : null, confirmationRequired: !result.access_token });
+    const session = result.session && typeof result.session === "object" ? result.session as Record<string, any> : result;
+    return res.status(201).json({ user: result.user || null, session: session.access_token ? { access_token: session.access_token, refresh_token: session.refresh_token, expires_at: session.expires_at, token_type: session.token_type } : null, confirmationRequired: !session.access_token });
   } catch (error) { return sendError(res, error); }
 });
 
