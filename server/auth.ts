@@ -122,4 +122,92 @@ router.post("/workspaces", requireCustomer, async (req: AuthRequest, res) => {
   } catch (error) { return sendError(res, error); }
 });
 
+
+const recordTypes = new Set(["missions", "content", "calendar", "campaigns", "analytics", "reports", "approvals"]);
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+router.get("/workspaces/:workspaceId/profile", requireCustomer, async (req: AuthRequest, res) => {
+  const workspaceId = req.params.workspaceId;
+  if (!uuidPattern.test(workspaceId)) return res.status(400).json({ error: "Invalid workspace ID." });
+  try {
+    const rows = await supabase(`/rest/v1/workspace_profiles?select=business_id,profile,brand,updated_at&business_id=eq.${workspaceId}`, { method: "GET" }, req.accessToken) as unknown as Array<Record<string, unknown>>;
+    return res.json({ profile: rows[0] || { business_id: workspaceId, profile: {}, brand: {} } });
+  } catch (error) { return sendError(res, error); }
+});
+
+router.put("/workspaces/:workspaceId/profile", requireCustomer, async (req: AuthRequest, res) => {
+  const workspaceId = req.params.workspaceId;
+  if (!uuidPattern.test(workspaceId)) return res.status(400).json({ error: "Invalid workspace ID." });
+  const profile = req.body?.profile;
+  const brand = req.body?.brand;
+  if (!profile || typeof profile !== "object" || Array.isArray(profile) || !brand || typeof brand !== "object" || Array.isArray(brand)) {
+    return res.status(400).json({ error: "Both profile and brand must be valid objects." });
+  }
+  try {
+    const rows = await supabase(`/rest/v1/workspace_profiles?on_conflict=business_id&select=business_id,profile,brand,updated_at`, {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+      body: JSON.stringify({ business_id: workspaceId, profile, brand, updated_at: new Date().toISOString() }),
+    }, req.accessToken) as unknown as Array<Record<string, unknown>>;
+    return res.json({ profile: rows[0] });
+  } catch (error) { return sendError(res, error); }
+});
+
+router.get("/workspaces/:workspaceId/records", requireCustomer, async (req: AuthRequest, res) => {
+  const workspaceId = req.params.workspaceId;
+  const type = typeof req.query.type === "string" ? req.query.type : "";
+  if (!uuidPattern.test(workspaceId)) return res.status(400).json({ error: "Invalid workspace ID." });
+  if (!recordTypes.has(type)) return res.status(400).json({ error: "A supported record type is required." });
+  try {
+    const records = await supabase(`/rest/v1/workspace_records?select=id,business_id,record_type,payload,created_at,updated_at&business_id=eq.${workspaceId}&record_type=eq.${type}&order=created_at.desc`, { method: "GET" }, req.accessToken);
+    return res.json({ records });
+  } catch (error) { return sendError(res, error); }
+});
+
+router.post("/workspaces/:workspaceId/records", requireCustomer, async (req: AuthRequest, res) => {
+  const workspaceId = req.params.workspaceId;
+  const type = typeof req.body?.type === "string" ? req.body.type : "";
+  const payload = req.body?.payload;
+  if (!uuidPattern.test(workspaceId)) return res.status(400).json({ error: "Invalid workspace ID." });
+  if (!recordTypes.has(type)) return res.status(400).json({ error: "Unsupported record type." });
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return res.status(400).json({ error: "Record payload must be an object." });
+  try {
+    const rows = await supabase("/rest/v1/workspace_records?select=id,business_id,record_type,payload,created_at,updated_at", {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ business_id: workspaceId, record_type: type, payload }),
+    }, req.accessToken) as unknown as Array<Record<string, unknown>>;
+    return res.status(201).json({ record: rows[0] });
+  } catch (error) { return sendError(res, error); }
+});
+
+router.patch("/workspaces/:workspaceId/records/:recordId", requireCustomer, async (req: AuthRequest, res) => {
+  const { workspaceId, recordId } = req.params;
+  const payload = req.body?.payload;
+  if (!uuidPattern.test(workspaceId) || !uuidPattern.test(recordId)) return res.status(400).json({ error: "Invalid workspace or record ID." });
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return res.status(400).json({ error: "Record payload must be an object." });
+  try {
+    const rows = await supabase(`/rest/v1/workspace_records?id=eq.${recordId}&business_id=eq.${workspaceId}&select=id,business_id,record_type,payload,created_at,updated_at`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ payload, updated_at: new Date().toISOString() }),
+    }, req.accessToken) as unknown as Array<Record<string, unknown>>;
+    if (!rows.length) return res.status(404).json({ error: "Record not found or access denied." });
+    return res.json({ record: rows[0] });
+  } catch (error) { return sendError(res, error); }
+});
+
+router.delete("/workspaces/:workspaceId/records/:recordId", requireCustomer, async (req: AuthRequest, res) => {
+  const { workspaceId, recordId } = req.params;
+  if (!uuidPattern.test(workspaceId) || !uuidPattern.test(recordId)) return res.status(400).json({ error: "Invalid workspace or record ID." });
+  try {
+    const rows = await supabase(`/rest/v1/workspace_records?id=eq.${recordId}&business_id=eq.${workspaceId}&select=id`, {
+      method: "DELETE",
+      headers: { Prefer: "return=representation" },
+    }, req.accessToken) as unknown as Array<Record<string, unknown>>;
+    if (!rows.length) return res.status(404).json({ error: "Record not found or access denied." });
+    return res.json({ success: true });
+  } catch (error) { return sendError(res, error); }
+});
+
 export default router;
