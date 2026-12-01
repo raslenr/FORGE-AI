@@ -32,7 +32,7 @@ const navigation = [
 const translations = {
   English: { overview: "Overview", missions: "Missions", brand: "Brand Center", content: "Content Studio", calendar: "Marketing Calendar", advertising: "Advertising", analytics: "Analytics", reports: "Reports", settings: "Settings", newMission: "New mission" },
   French: { overview: "Vue d'ensemble", missions: "Missions", brand: "Centre de marque", content: "Studio de contenu", calendar: "Calendrier marketing", advertising: "Publicite", analytics: "Analytiques", reports: "Rapports", settings: "Parametres", newMission: "Nouvelle mission" },
-  Arabic: { overview: "Ù†Ø¸Ø±Ø© Ø¹Ø§Ù…Ø©", missions: "Ø§Ù„Ù…Ù‡Ù…Ø§Øª", brand: "Ù…Ø±ÙƒØ² Ø§Ù„Ø¹Ù„Ø§Ù…Ø©", content: "Ø§Ø³ØªÙˆØ¯ÙŠÙˆ Ø§Ù„Ù…Ø­ØªÙˆÙ‰", calendar: "ØªÙ‚ÙˆÙŠÙ… Ø§Ù„ØªØ³ÙˆÙŠÙ‚", advertising: "Ø§Ù„Ø¥Ø¹Ù„Ø§Ù†Ø§Øª", analytics: "Ø§Ù„ØªØ­Ù„ÙŠÙ„Ø§Øª", reports: "Ø§Ù„ØªÙ‚Ø§Ø±ÙŠØ±", settings: "Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª", newMission: "Ù…Ù‡Ù…Ø© Ø¬Ø¯ÙŠØ¯Ø©" },
+  Arabic: { overview: "نظرة عامة", missions: "المهام", brand: "مركز العلامة التجارية", content: "استوديو المحتوى", calendar: "التقويم التسويقي", advertising: "الإعلانات", analytics: "التحليلات", reports: "التقارير", settings: "الإعدادات", newMission: "مهمة جديدة" },
 };
 
 async function api<T = unknown>(url: string, options?: RequestInit): Promise<T> {
