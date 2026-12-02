@@ -16,6 +16,18 @@ async function account<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+async function createPkcePair() {
+  const random = crypto.getRandomValues(new Uint8Array(32));
+  const verifier = btoa(Array.from(random, byte => String.fromCharCode(byte)).join(""))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const challenge = btoa(Array.from(new Uint8Array(digest), byte => String.fromCharCode(byte)).join(""))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  return { verifier, challenge };
+}
+
+const PKCE_VERIFIER_KEY = "oneclick_pkce_verifier";
+
 function Brand() { return <a className="auth-brand" href="/"><span><Command size={21}/></span><b>1click<small>AI MARKETING TEAM</small></b></a>; }
 
 export function AuthPage() {
@@ -43,12 +55,13 @@ export function AuthPage() {
     if(confirmationStarted.current)return;
     const query=new URLSearchParams(window.location.search);
     const hash=new URLSearchParams(window.location.hash.replace(/^#/,""));
+    const authCode=query.get("code")||"";
     const accessToken=hash.get("access_token")||"";
     const refreshToken=hash.get("refresh_token")||"";
-    const errorCode=hash.get("error_code");
-    const errorDescription=hash.get("error_description");
+    const errorCode=hash.get("error_code")||query.get("error_code")||query.get("error");
+    const errorDescription=hash.get("error_description")||query.get("error_description");
 
-    if(!accessToken&&!refreshToken&&!errorCode){
+    if(!authCode&&!accessToken&&!refreshToken&&!errorCode){
       if(query.get("confirmed")==="1"){
         setMode("login");
         setNotice("Your email has been confirmed. Sign in to continue to your 1click workspace.");
@@ -58,13 +71,31 @@ export function AuthPage() {
 
     confirmationStarted.current=true;
     // Remove one-time credentials from the address bar before making any network request.
-    window.history.replaceState(null,document.title,`${window.location.pathname}${window.location.search}`);
+    const cleanUrl=new URL(window.location.href);
+    cleanUrl.searchParams.delete("code");
+    cleanUrl.hash="";
+    window.history.replaceState(null,document.title,`${cleanUrl.pathname}${cleanUrl.search}`);
 
     if(errorCode){
       setError((errorDescription||"Email confirmation failed. Request a new confirmation email and try again.").slice(0,300));
       return;
     }
-    if(!accessToken||!refreshToken){
+
+    let exchangePath="/api/account/session/exchange";
+    let exchangeBody:Record<string,unknown>;
+    if(authCode){
+      const codeVerifier=sessionStorage.getItem(PKCE_VERIFIER_KEY)||"";
+      sessionStorage.removeItem(PKCE_VERIFIER_KEY);
+      if(!codeVerifier){
+        setError("This confirmation link was opened in a different browser session. Sign in with your password to continue.");
+        return;
+      }
+      exchangePath="/api/account/session/exchange-code";
+      exchangeBody={auth_code:authCode,code_verifier:codeVerifier};
+    }else if(accessToken&&refreshToken){
+      // Supabase resend links may return an implicit session; validate it server-side before setting cookies.
+      exchangeBody={access_token:accessToken,refresh_token:refreshToken,expires_in:Number(hash.get("expires_in"))||3600};
+    }else{
       setError("The confirmation response was incomplete. Please sign in or request a new confirmation email.");
       return;
     }
@@ -73,14 +104,7 @@ export function AuthPage() {
     setError("");
     void (async()=>{
       try{
-        const result=await account<AuthPayload>("/api/account/session/exchange",{
-          method:"POST",
-          body:JSON.stringify({
-            access_token:accessToken,
-            refresh_token:refreshToken,
-            expires_in:Number(hash.get("expires_in"))||3600
-          })
-        });
+        const result=await account<AuthPayload>(exchangePath,{method:"POST",body:JSON.stringify(exchangeBody)});
         if(!result.authenticated||!result.user?.id)throw new Error("Email confirmation did not create a valid session.");
         setMode("login");
         setCanResendConfirmation(false);
@@ -112,8 +136,10 @@ export function AuthPage() {
       if(mode==="signup"){
         if(password!==confirm)throw new Error("Your passwords do not match.");
         if(password.length<12)throw new Error("Use at least 12 characters for a stronger password.");
-        const result=await account<AuthPayload>("/api/account/signup",{method:"POST",body:JSON.stringify({email,password})});
-        if(result.authenticated){setCanResendConfirmation(false);await continueWithSession(result.user);}
+        const pkce=await createPkcePair();
+        sessionStorage.setItem(PKCE_VERIFIER_KEY,pkce.verifier);
+        const result=await account<AuthPayload>("/api/account/signup",{method:"POST",body:JSON.stringify({email,password,code_challenge:pkce.challenge})});
+        if(result.authenticated){sessionStorage.removeItem(PKCE_VERIFIER_KEY);setCanResendConfirmation(false);await continueWithSession(result.user);}
         else{setCanResendConfirmation(true);setNotice("Check your email for the confirmation link. Open it to confirm your account, or request a fresh link below.");setMode("login");}
       }else{
         const result=await account<AuthPayload>("/api/account/login",{method:"POST",body:JSON.stringify({email,password})});
