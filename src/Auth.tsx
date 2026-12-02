@@ -94,6 +94,7 @@ export function AuthPage() {
       exchangeBody={auth_code:authCode,code_verifier:codeVerifier};
     }else if(accessToken&&refreshToken){
       // Supabase resend links may return an implicit session; validate it server-side before setting cookies.
+      sessionStorage.removeItem(PKCE_VERIFIER_KEY);
       exchangeBody={access_token:accessToken,refresh_token:refreshToken,expires_in:Number(hash.get("expires_in"))||3600};
     }else{
       setError("The confirmation response was incomplete. Please sign in or request a new confirmation email.");
