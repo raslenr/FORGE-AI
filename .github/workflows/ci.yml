@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 24
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
       - name: ESLint
         run: pnpm run lint
       - name: TypeScript and production build
