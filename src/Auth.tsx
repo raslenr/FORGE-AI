@@ -37,7 +37,7 @@ export function AuthPage() {
   const [email,setEmail]=useState(""); const [password,setPassword]=useState(""); const [confirm,setConfirm]=useState("");
   const [workspaceName,setWorkspaceName]=useState(""); const [showPassword,setShowPassword]=useState(false);
   const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [notice,setNotice]=useState("");
-  const [canResendConfirmation,setCanResendConfirmation]=useState(false);
+  const [canResendConfirmation,setCanResendConfirmation]=useState(true);
   const confirmationStarted=useRef(false);
   const [configured,setConfigured]=useState<boolean|null>(null);
   useEffect(()=>{account<{configured:boolean}>("/api/account/config").then(x=>setConfigured(x.configured)).catch(()=>setConfigured(false));},[]);
