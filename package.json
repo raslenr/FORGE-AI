@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "dev:client": "vite",
     "dev:server": "tsx watch server/index.ts",
-    "start": "tsx server/index.ts"
+    "start": "tsx server/index.ts",
+    "dev:clean": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-windows.ps1"
   },
   "dependencies": {
     "cors": "^2.8.6",
