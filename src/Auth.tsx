@@ -36,7 +36,7 @@ export function AuthPage() {
   const [stage,setStage]=useState<"account"|"workspace">(params.get("setup")==="workspace"?"workspace":"account");
   const [email,setEmail]=useState(""); const [password,setPassword]=useState(""); const [confirm,setConfirm]=useState("");
   const [workspaceName,setWorkspaceName]=useState(""); const [showPassword,setShowPassword]=useState(false);
-  const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [notice,setNotice]=useState(()=>params.get("confirmed")==="1"?"Your email has been confirmed. Sign in to continue to your 1click workspace.":"");
+  const [busy,setBusy]=useState(false); const [error,setError]=useState(()=>{const query=new URLSearchParams(window.location.search);const hash=new URLSearchParams(window.location.hash.replace(/^#/, ""));const code=hash.get("error_code")||query.get("error_code")||query.get("error");const description=hash.get("error_description")||query.get("error_description");return code?(description||"Email confirmation failed. Request a new confirmation email and try again.").slice(0,300):"";}); const [notice,setNotice]=useState(()=>params.get("confirmed")==="1"?"Your email has been confirmed. Sign in to continue to your 1click workspace.":"");
   const [canResendConfirmation,setCanResendConfirmation]=useState(true);
   const confirmationStarted=useRef(false);
   const [configured,setConfigured]=useState<boolean|null>(null);
@@ -73,7 +73,6 @@ export function AuthPage() {
     window.history.replaceState(null,document.title,`${cleanUrl.pathname}${cleanUrl.search}`);
 
     if(errorCode){
-      setError((errorDescription||"Email confirmation failed. Request a new confirmation email and try again.").slice(0,300));
       return;
     }
 
