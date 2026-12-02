@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, Command, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Sparkles, X } from "lucide-react";
 import App from "./App";
 import { clearSession, readSession, writeSession, type OneClickSession } from "./auth-session";
@@ -27,7 +27,7 @@ export function AuthPage() {
   const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [notice,setNotice]=useState("");
   const [configured,setConfigured]=useState<boolean|null>(null);
   useEffect(()=>{account<{configured:boolean}>("/api/account/config").then(x=>setConfigured(x.configured)).catch(()=>setConfigured(false));},[]);
-  const continueWithSession=async(user?: {id:string;email?:string})=>{
+  const continueWithSession=useCallback(async(user?: {id:string;email?:string})=>{
     const session:OneClickSession={authenticated:true,user};
     writeSession(session);
     const result=await account<{workspaces:Workspace[]}>("/api/account/workspaces",{method:"GET"});
@@ -36,7 +36,63 @@ export function AuthPage() {
       writeSession({...session,workspace_id:chosen.id});
       window.location.assign("/app");
     }else{setStage("workspace");setNotice("Your account is ready. Create your business workspace to continue.");}
-  };
+  },[]);
+  useEffect(()=>{
+    const query=new URLSearchParams(window.location.search);
+    const hash=new URLSearchParams(window.location.hash.replace(/^#/,""));
+    const accessToken=hash.get("access_token")||"";
+    const refreshToken=hash.get("refresh_token")||"";
+    const errorCode=hash.get("error_code");
+    const errorDescription=hash.get("error_description");
+
+    if(!accessToken&&!refreshToken&&!errorCode){
+      if(query.get("confirmed")==="1"){
+        setMode("login");
+        setNotice("Your email has been confirmed. Sign in to continue to your 1click workspace.");
+      }
+      return;
+    }
+
+    // Remove one-time credentials from the address bar before making any network request.
+    window.history.replaceState(null,document.title,`${window.location.pathname}${window.location.search}`);
+
+    if(errorCode){
+      setError((errorDescription||"Email confirmation failed. Request a new confirmation email and try again.").slice(0,300));
+      return;
+    }
+    if(!accessToken||!refreshToken){
+      setError("The confirmation response was incomplete. Please sign in or request a new confirmation email.");
+      return;
+    }
+
+    let active=true;
+    setBusy(true);
+    setError("");
+    void (async()=>{
+      try{
+        const result=await account<AuthPayload>("/api/account/session/exchange",{
+          method:"POST",
+          body:JSON.stringify({
+            access_token:accessToken,
+            refresh_token:refreshToken,
+            expires_in:Number(hash.get("expires_in"))||3600
+          })
+        });
+        if(!result.authenticated||!result.user?.id)throw new Error("Email confirmation did not create a valid session.");
+        if(active){
+          setMode("login");
+          setNotice("Email confirmed successfully. Preparing your workspace…");
+          await continueWithSession(result.user);
+        }
+      }catch(err){
+        if(active)setError(err instanceof Error?err.message:"Unable to complete email confirmation. Please sign in again.");
+      }finally{
+        if(active)setBusy(false);
+      }
+    })();
+    return ()=>{active=false;};
+  },[continueWithSession]);
+
   const submitAccount=async(e:FormEvent)=>{
     e.preventDefault();setBusy(true);setError("");setNotice("");
     try{
