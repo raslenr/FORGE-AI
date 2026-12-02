@@ -15,6 +15,23 @@ function configured() {
   return Boolean(supabaseUrl && supabaseKey);
 }
 
+function authRedirectUrl() {
+  const configuredAppUrl = process.env.APP_URL || "http://localhost:5173";
+  let appUrl: URL;
+  try {
+    appUrl = new URL(configuredAppUrl);
+  } catch {
+    throw new Error("APP_URL must be a valid absolute URL.");
+  }
+  if (!["http:", "https:"].includes(appUrl.protocol) || appUrl.username || appUrl.password) {
+    throw new Error("APP_URL must be a valid HTTP or HTTPS origin.");
+  }
+  if (process.env.NODE_ENV === "production" && appUrl.protocol !== "https:") {
+    throw new Error("Production APP_URL must use HTTPS.");
+  }
+  return new URL("/auth?confirmed=1", appUrl.origin).toString();
+}
+
 async function supabase(path: string, init: RequestInit = {}, accessToken?: string): Promise<SupabaseResponse> {
   if (!configured()) throw new Error("Supabase Auth is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY.");
   const headers = new Headers(init.headers);
@@ -106,20 +123,7 @@ router.post("/signup", async (req, res) => {
     const password = typeof req.body?.password === "string" ? req.body.password : "";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address." });
     if (password.length < 12) return res.status(400).json({ error: "Use a password with at least 12 characters." });
-    const configuredAppUrl = process.env.APP_URL || "http://localhost:5173";
-    let appUrl: URL;
-    try {
-      appUrl = new URL(configuredAppUrl);
-    } catch {
-      return res.status(500).json({ error: "APP_URL must be a valid absolute URL." });
-    }
-    if (!["http:", "https:"].includes(appUrl.protocol) || appUrl.username || appUrl.password) {
-      return res.status(500).json({ error: "APP_URL must be a valid HTTP or HTTPS origin." });
-    }
-    if (process.env.NODE_ENV === "production" && appUrl.protocol !== "https:") {
-      return res.status(500).json({ error: "Production APP_URL must use HTTPS." });
-    }
-    const redirectTo = new URL("/auth?confirmed=1", appUrl.origin).toString();
+    const redirectTo = authRedirectUrl();
     const result = await supabase(
       `/auth/v1/signup?redirect_to=${encodeURIComponent(redirectTo)}`,
       { method: "POST", body: JSON.stringify({ email, password }) },
@@ -128,6 +132,24 @@ router.post("/signup", async (req, res) => {
     if (session.access_token) setCustomerCookies(res, session);
     return res.status(201).json({ user: result.user || null, authenticated: Boolean(session.access_token), confirmationRequired: !session.access_token });
   } catch (error) { return sendError(res, error); }
+});
+
+router.post("/resend-confirmation", async (req, res) => {
+  try {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      return res.status(400).json({ error: "Enter a valid email address." });
+    }
+    const redirectTo = authRedirectUrl();
+    await supabase(
+      `/auth/v1/resend?redirect_to=${encodeURIComponent(redirectTo)}`,
+      { method: "POST", body: JSON.stringify({ type: "signup", email }) },
+    );
+    // Keep the response generic so account existence is not disclosed.
+    return res.json({ success: true });
+  } catch (error) {
+    return sendError(res, error);
+  }
 });
 
 router.post("/session/exchange", async (req, res) => {
