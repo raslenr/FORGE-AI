@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, Command, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Sparkles, X } from "lucide-react";
 import App from "./App";
 import { clearSession, readSession, writeSession, type OneClickSession } from "./auth-session";
@@ -26,6 +26,7 @@ export function AuthPage() {
   const [workspaceName,setWorkspaceName]=useState(""); const [showPassword,setShowPassword]=useState(false);
   const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [notice,setNotice]=useState("");
   const [canResendConfirmation,setCanResendConfirmation]=useState(false);
+  const confirmationStarted=useRef(false);
   const [configured,setConfigured]=useState<boolean|null>(null);
   useEffect(()=>{account<{configured:boolean}>("/api/account/config").then(x=>setConfigured(x.configured)).catch(()=>setConfigured(false));},[]);
   const continueWithSession=useCallback(async(user?: {id:string;email?:string})=>{
@@ -39,6 +40,7 @@ export function AuthPage() {
     }else{setStage("workspace");setNotice("Your account is ready. Create your business workspace to continue.");}
   },[]);
   useEffect(()=>{
+    if(confirmationStarted.current)return;
     const query=new URLSearchParams(window.location.search);
     const hash=new URLSearchParams(window.location.hash.replace(/^#/,""));
     const accessToken=hash.get("access_token")||"";
@@ -54,6 +56,7 @@ export function AuthPage() {
       return;
     }
 
+    confirmationStarted.current=true;
     // Remove one-time credentials from the address bar before making any network request.
     window.history.replaceState(null,document.title,`${window.location.pathname}${window.location.search}`);
 
@@ -66,7 +69,6 @@ export function AuthPage() {
       return;
     }
 
-    let active=true;
     setBusy(true);
     setError("");
     void (async()=>{
@@ -80,19 +82,16 @@ export function AuthPage() {
           })
         });
         if(!result.authenticated||!result.user?.id)throw new Error("Email confirmation did not create a valid session.");
-        if(active){
-          setMode("login");
-          setCanResendConfirmation(false);
-          setNotice("Email confirmed successfully. Preparing your workspace…");
-          await continueWithSession(result.user);
-        }
+        setMode("login");
+        setCanResendConfirmation(false);
+        setNotice("Email confirmed successfully. Preparing your workspace…");
+        await continueWithSession(result.user);
       }catch(err){
-        if(active)setError(err instanceof Error?err.message:"Unable to complete email confirmation. Please sign in again.");
+        setError(err instanceof Error?err.message:"Unable to complete email confirmation. Please sign in again.");
       }finally{
-        if(active)setBusy(false);
+        setBusy(false);
       }
     })();
-    return ()=>{active=false;};
   },[continueWithSession]);
 
   const resendConfirmation=async()=>{
