@@ -121,12 +121,14 @@ router.post("/signup", async (req, res) => {
   try {
     const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
     const password = typeof req.body?.password === "string" ? req.body.password : "";
+    const codeChallenge = typeof req.body?.code_challenge === "string" ? req.body.code_challenge : "";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address." });
     if (password.length < 12) return res.status(400).json({ error: "Use a password with at least 12 characters." });
+    if (!/^[A-Za-z0-9_-]{43,128}$/.test(codeChallenge)) return res.status(400).json({ error: "A valid PKCE code challenge is required. Please retry signup." });
     const redirectTo = authRedirectUrl();
     const result = await supabase(
       `/auth/v1/signup?redirect_to=${encodeURIComponent(redirectTo)}`,
-      { method: "POST", body: JSON.stringify({ email, password }) },
+      { method: "POST", body: JSON.stringify({ email, password, code_challenge: codeChallenge, code_challenge_method: "s256" }) },
     );
     const session: AuthSession = result.session ?? result;
     if (session.access_token) setCustomerCookies(res, session);
@@ -147,6 +149,31 @@ router.post("/resend-confirmation", async (req, res) => {
     );
     // Keep the response generic so account existence is not disclosed.
     return res.json({ success: true });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
+router.post("/session/exchange-code", async (req, res) => {
+  try {
+    const authCode = typeof req.body?.auth_code === "string" ? req.body.auth_code : "";
+    const codeVerifier = typeof req.body?.code_verifier === "string" ? req.body.code_verifier : "";
+    if (!authCode || authCode.length > 2048 || !/^[A-Za-z0-9._~-]{43,128}$/.test(codeVerifier)) {
+      return res.status(400).json({ error: "The email confirmation code is incomplete. Please sign in again." });
+    }
+
+    const session = await supabase("/auth/v1/token?grant_type=pkce", {
+      method: "POST",
+      body: JSON.stringify({ auth_code: authCode, code_verifier: codeVerifier }),
+    });
+    if (typeof session.access_token !== "string" || typeof session.refresh_token !== "string") {
+      return res.status(401).json({ error: "Supabase did not return a valid confirmation session." });
+    }
+
+    const user = await supabase("/auth/v1/user", { method: "GET" }, session.access_token) as AuthUser;
+    if (!user.id) return res.status(401).json({ error: "The confirmation session is invalid. Please sign in again." });
+    setCustomerCookies(res, session);
+    return res.json({ user, authenticated: true });
   } catch (error) {
     return sendError(res, error);
   }
