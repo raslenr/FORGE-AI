@@ -36,7 +36,7 @@ export function AuthPage() {
   const [stage,setStage]=useState<"account"|"workspace">(params.get("setup")==="workspace"?"workspace":"account");
   const [email,setEmail]=useState(""); const [password,setPassword]=useState(""); const [confirm,setConfirm]=useState("");
   const [workspaceName,setWorkspaceName]=useState(""); const [showPassword,setShowPassword]=useState(false);
-  const [busy,setBusy]=useState(false); const [error,setError]=useState(()=>{const query=new URLSearchParams(window.location.search);const hash=new URLSearchParams(window.location.hash.replace(/^#/, ""));const code=query.get("code")||"";const accessToken=hash.get("access_token")||"";const refreshToken=hash.get("refresh_token")||"";const errorCode=hash.get("error_code")||query.get("error_code")||query.get("error");const description=hash.get("error_description")||query.get("error_description");if(errorCode)return (description||"Email confirmation failed. Request a new confirmation email and try again.").slice(0,300);if(code&&!sessionStorage.getItem(PKCE_VERIFIER_KEY))return "This confirmation link was opened in a different browser session. Sign in with your password to continue.";if((code||accessToken||refreshToken)&&!(code||(accessToken&&refreshToken)))return "The confirmation response was incomplete. Please sign in or request a new confirmation email.";return "";}); const [notice,setNotice]=useState(()=>params.get("confirmed")==="1"?"Your email has been confirmed. Sign in to continue to your 1click workspace.":"");
+  const [busy,setBusy]=useState(()=>{const query=new URLSearchParams(window.location.search);const hash=new URLSearchParams(window.location.hash.replace(/^#/, ""));const hasError=Boolean(hash.get("error_code")||query.get("error_code")||query.get("error"));const code=query.get("code")||"";const accessToken=hash.get("access_token")||"";const refreshToken=hash.get("refresh_token")||"";return !hasError&&(Boolean(code&&sessionStorage.getItem(PKCE_VERIFIER_KEY))||Boolean(accessToken&&refreshToken));}); const [error,setError]=useState(()=>{const query=new URLSearchParams(window.location.search);const hash=new URLSearchParams(window.location.hash.replace(/^#/, ""));const code=query.get("code")||"";const accessToken=hash.get("access_token")||"";const refreshToken=hash.get("refresh_token")||"";const errorCode=hash.get("error_code")||query.get("error_code")||query.get("error");const description=hash.get("error_description")||query.get("error_description");if(errorCode)return (description||"Email confirmation failed. Request a new confirmation email and try again.").slice(0,300);if(code&&!sessionStorage.getItem(PKCE_VERIFIER_KEY))return "This confirmation link was opened in a different browser session. Sign in with your password to continue.";if((code||accessToken||refreshToken)&&!(code||(accessToken&&refreshToken)))return "The confirmation response was incomplete. Please sign in or request a new confirmation email.";return "";}); const [notice,setNotice]=useState(()=>params.get("confirmed")==="1"?"Your email has been confirmed. Sign in to continue to your 1click workspace.":"");
   const [canResendConfirmation,setCanResendConfirmation]=useState(true);
   const confirmationStarted=useRef(false);
   const [configured,setConfigured]=useState<boolean|null>(null);
@@ -91,8 +91,6 @@ export function AuthPage() {
       return;
     }
 
-    setBusy(true);
-    setError("");
     void (async()=>{
       try{
         const result=await account<AuthPayload>(exchangePath,{method:"POST",body:JSON.stringify(exchangeBody)});
