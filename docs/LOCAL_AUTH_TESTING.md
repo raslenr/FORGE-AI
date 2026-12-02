@@ -47,12 +47,12 @@ The signup and resend endpoints explicitly send this redirect to Supabase. Supab
 
 ## Confirmation flow implemented
 
-1. Signup requests an explicit redirect to `/auth?confirmed=1`.
-2. Supabase redirects the browser back after confirmation.
-3. The Auth page reads the one-time access and refresh tokens from the URL fragment, then immediately removes the fragment from the address bar.
-4. The browser posts the tokens to `POST /api/account/session/exchange`. The server validates the access token against Supabase before setting the existing HttpOnly, SameSite customer cookies. Tokens are not written to localStorage or returned to the page.
-5. The page loads the user's workspaces and either opens the existing workspace or prompts the user to create one.
-6. If the redirect contains no session tokens, the page displays a confirmation message and the user can sign in normally.
+1. Signup creates an S256 PKCE verifier/challenge pair in the browser and sends only the challenge to the server.
+2. The server requests signup from Supabase with the explicit `/auth?confirmed=1` redirect and the PKCE challenge.
+3. Supabase redirects the browser back with a one-time authorization code. The Auth page removes the code from the address bar and retrieves the verifier from sessionStorage.
+4. The browser posts the code and verifier to `POST /api/account/session/exchange-code`. The server exchanges them with Supabase, validates the returned access token, and sets the existing HttpOnly, SameSite customer cookies. Access and refresh tokens are not placed in localStorage.
+5. Supabase resend emails may use an implicit session callback; the page also supports that callback and validates the access token server-side before setting cookies.
+6. The page loads the user's workspaces and either opens the existing workspace or prompts the user to create one. If the confirmation redirect has no usable session, the user can sign in normally.
 
 The exchange endpoint accepts only a valid Supabase access token and a refresh token; it does not trust a user ID supplied by the browser.
 
