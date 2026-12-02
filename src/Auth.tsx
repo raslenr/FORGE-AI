@@ -25,6 +25,7 @@ export function AuthPage() {
   const [email,setEmail]=useState(""); const [password,setPassword]=useState(""); const [confirm,setConfirm]=useState("");
   const [workspaceName,setWorkspaceName]=useState(""); const [showPassword,setShowPassword]=useState(false);
   const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [notice,setNotice]=useState("");
+  const [canResendConfirmation,setCanResendConfirmation]=useState(false);
   const [configured,setConfigured]=useState<boolean|null>(null);
   useEffect(()=>{account<{configured:boolean}>("/api/account/config").then(x=>setConfigured(x.configured)).catch(()=>setConfigured(false));},[]);
   const continueWithSession=useCallback(async(user?: {id:string;email?:string})=>{
@@ -81,6 +82,7 @@ export function AuthPage() {
         if(!result.authenticated||!result.user?.id)throw new Error("Email confirmation did not create a valid session.");
         if(active){
           setMode("login");
+          setCanResendConfirmation(false);
           setNotice("Email confirmed successfully. Preparing your workspace…");
           await continueWithSession(result.user);
         }
@@ -93,6 +95,18 @@ export function AuthPage() {
     return ()=>{active=false;};
   },[continueWithSession]);
 
+  const resendConfirmation=async()=>{
+    setBusy(true);setError("");setNotice("");
+    try{
+      await account<{success:boolean}>("/api/account/resend-confirmation",{
+        method:"POST",
+        body:JSON.stringify({email})
+      });
+      setNotice("If an unconfirmed account exists for this email, a fresh confirmation link has been sent.");
+    }catch(err){
+      setError(err instanceof Error?err.message:"Unable to request a new confirmation email.");
+    }finally{setBusy(false);}
+  };
   const submitAccount=async(e:FormEvent)=>{
     e.preventDefault();setBusy(true);setError("");setNotice("");
     try{
@@ -100,8 +114,8 @@ export function AuthPage() {
         if(password!==confirm)throw new Error("Your passwords do not match.");
         if(password.length<12)throw new Error("Use at least 12 characters for a stronger password.");
         const result=await account<AuthPayload>("/api/account/signup",{method:"POST",body:JSON.stringify({email,password})});
-        if(result.authenticated){await continueWithSession(result.user);}
-        else{setNotice("Check your email for the confirmation link. Once confirmed, return here and sign in.");setMode("login");}
+        if(result.authenticated){setCanResendConfirmation(false);await continueWithSession(result.user);}
+        else{setCanResendConfirmation(true);setNotice("Check your email for the confirmation link. Open it to confirm your account, or request a fresh link below.");setMode("login");}
       }else{
         const result=await account<AuthPayload>("/api/account/login",{method:"POST",body:JSON.stringify({email,password})});
         if(!result.authenticated)throw new Error("Sign-in did not create a valid session.");
@@ -129,12 +143,13 @@ export function AuthPage() {
         {stage==="workspace"?<><div className="auth-icon"><Command size={21}/></div><div className="auth-card-kicker">ONE LAST STEP</div><h2>Create your workspace</h2><p>Give your business a home. You can add more team members later.</p>
           <form onSubmit={createWorkspace} className="auth-form"><label>Business or workspace name<input value={workspaceName} onChange={e=>setWorkspaceName(e.target.value)} required minLength={2} maxLength={100} placeholder="e.g. Studio Nova"/></label>{error&&<div className="auth-error"><X size={15}/>{error}</div>}{notice&&<div className="auth-notice"><CheckCircle2 size={15}/>{notice}</div>}<button disabled={busy}>{busy?"Creating workspace…":<>Create workspace <ArrowRight size={16}/></>}</button></form>
         </>:<><div className="auth-icon"><LockKeyhole size={21}/></div><div className="auth-card-kicker">{mode==="signup"?"START YOUR WORKSPACE":"WELCOME BACK"}</div><h2>{mode==="signup"?"Create your account":"Sign in to 1click"}</h2><p>{mode==="signup"?"Start building your business with a coordinated AI marketing team.":"Continue to your business workspace."}</p>
-          <div className="auth-tabs"><button type="button" className={mode==="login"?"active":""} onClick={()=>{setMode("login");setError("");setNotice("");}}>Sign in</button><button type="button" className={mode==="signup"?"active":""} onClick={()=>{setMode("signup");setError("");setNotice("");}}>Create account</button></div>
+          <div className="auth-tabs"><button type="button" className={mode==="login"?"active":""} onClick={()=>{setMode("login");setError("");setNotice("");}}>Sign in</button><button type="button" className={mode==="signup"?"active":""} onClick={()=>{setMode("signup");setCanResendConfirmation(false);setError("");setNotice("");}}>Create account</button></div>
           <form onSubmit={submitAccount} className="auth-form"><label>Email address<div className="auth-input-icon"><Mail size={16}/><input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="you@company.com"/></div></label><label>Password<div className="auth-input-icon"><LockKeyhole size={16}/><input type={showPassword?"text":"password"} autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} required minLength={mode==="signup"?12:1} placeholder={mode==="signup"?"At least 12 characters":"Your password"}/><button type="button" className="password-toggle" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?"Hide password":"Show password"}>{showPassword?<EyeOff size={16}/>:<Eye size={16}/>}</button></div></label>
             {mode==="signup"&&<label>Confirm password<input type="password" autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)} required minLength={12} placeholder="Enter your password again"/></label>}
             {error&&<div className="auth-error"><X size={15}/>{error}</div>}{notice&&<div className="auth-notice"><CheckCircle2 size={15}/>{notice}</div>}
             {!configured&&<div className="auth-error"><X size={15}/>Customer authentication is not configured. Check SUPABASE_URL and SUPABASE_ANON_KEY in the server environment.</div>}
             <button disabled={busy||!configured}>{busy?"Please wait…":<>{mode==="signup"?"Create your account":"Sign in"} <ArrowRight size={16}/></>}</button>
+            {canResendConfirmation&&mode==="login"&&<button type="button" className="auth-resend" onClick={resendConfirmation} disabled={busy||!email.trim()}>{busy?"Sending…":"Resend confirmation email"}</button>}
           </form><div className="auth-secure"><ShieldCheck size={14}/> Encrypted session · Secure account access</div>
         </>}
       </section>
