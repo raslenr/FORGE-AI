@@ -106,11 +106,53 @@ router.post("/signup", async (req, res) => {
     const password = typeof req.body?.password === "string" ? req.body.password : "";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address." });
     if (password.length < 12) return res.status(400).json({ error: "Use a password with at least 12 characters." });
-    const result = await supabase("/auth/v1/signup", { method: "POST", body: JSON.stringify({ email, password }) });
+    const configuredAppUrl = process.env.APP_URL || "http://localhost:5173";
+    let appUrl: URL;
+    try {
+      appUrl = new URL(configuredAppUrl);
+    } catch {
+      return res.status(500).json({ error: "APP_URL must be a valid absolute URL." });
+    }
+    if (!["http:", "https:"].includes(appUrl.protocol) || appUrl.username || appUrl.password) {
+      return res.status(500).json({ error: "APP_URL must be a valid HTTP or HTTPS origin." });
+    }
+    if (process.env.NODE_ENV === "production" && appUrl.protocol !== "https:") {
+      return res.status(500).json({ error: "Production APP_URL must use HTTPS." });
+    }
+    const redirectTo = new URL("/auth?confirmed=1", appUrl.origin).toString();
+    const result = await supabase(
+      `/auth/v1/signup?redirect_to=${encodeURIComponent(redirectTo)}`,
+      { method: "POST", body: JSON.stringify({ email, password }) },
+    );
     const session: AuthSession = result.session ?? result;
     if (session.access_token) setCustomerCookies(res, session);
     return res.status(201).json({ user: result.user || null, authenticated: Boolean(session.access_token), confirmationRequired: !session.access_token });
   } catch (error) { return sendError(res, error); }
+});
+
+router.post("/session/exchange", async (req, res) => {
+  try {
+    const accessToken = typeof req.body?.access_token === "string" ? req.body.access_token : "";
+    const refreshToken = typeof req.body?.refresh_token === "string" ? req.body.refresh_token : "";
+    const expiresIn = Number(req.body?.expires_in);
+
+    if (!accessToken || accessToken.length > 8192 || !refreshToken || refreshToken.length > 8192) {
+      return res.status(400).json({ error: "The confirmation session is incomplete. Please sign in again." });
+    }
+
+    // Never trust tokens supplied by the browser until Supabase validates the access token.
+    const user = await supabase("/auth/v1/user", { method: "GET" }, accessToken) as AuthUser;
+    if (!user.id) return res.status(401).json({ error: "The confirmation session is invalid. Please sign in again." });
+
+    setCustomerCookies(res, {
+      access_token: accessToken,
+      refresh_token: refreshToken,
+      expires_in: Number.isFinite(expiresIn) ? expiresIn : 3600,
+    });
+    return res.json({ user, authenticated: true });
+  } catch (error) {
+    return sendError(res, error);
+  }
 });
 
 router.post("/login", async (req, res) => {
