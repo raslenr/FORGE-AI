@@ -36,7 +36,7 @@ export function AuthPage() {
   const [stage,setStage]=useState<"account"|"workspace">(params.get("setup")==="workspace"?"workspace":"account");
   const [email,setEmail]=useState(""); const [password,setPassword]=useState(""); const [confirm,setConfirm]=useState("");
   const [workspaceName,setWorkspaceName]=useState(""); const [showPassword,setShowPassword]=useState(false);
-  const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [notice,setNotice]=useState("");
+  const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [notice,setNotice]=useState(()=>params.get("confirmed")==="1"?"Your email has been confirmed. Sign in to continue to your 1click workspace.":"");
   const [canResendConfirmation,setCanResendConfirmation]=useState(true);
   const confirmationStarted=useRef(false);
   const [configured,setConfigured]=useState<boolean|null>(null);
@@ -62,10 +62,6 @@ export function AuthPage() {
     const errorDescription=hash.get("error_description")||query.get("error_description");
 
     if(!authCode&&!accessToken&&!refreshToken&&!errorCode){
-      if(query.get("confirmed")==="1"){
-        setMode("login");
-        setNotice("Your email has been confirmed. Sign in to continue to your 1click workspace.");
-      }
       return;
     }
 
