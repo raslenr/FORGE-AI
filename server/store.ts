@@ -119,8 +119,8 @@ export function runWithWorkspace<T>(workspaceId:string, callback:()=>T, auth: { 
   if (!auth.accessToken) throw new Error("Authenticated workspace token is required.");
   return scope.run({ workspaceId, accessToken: auth.accessToken, role: auth.role }, callback);
 }
-function currentKey(){const context=scope.getStore();return context?.workspaceId&&validWorkspace(context.workspaceId)?"__workspace__":"__platform__";}
-function fileFor(key:string){return path.join(dataDir,"forge-ai.json");}
+function currentKey(){const id=scope.getStore()?.workspaceId;return id&&validWorkspace(id)?id:"__platform__";}
+function fileFor(key:string){return key==="__platform__"?path.join(dataDir,"forge-ai.json"):path.join(dataDir,"workspaces",key,"forge-ai.json");}
 function getState():StoreState{
   const key=currentKey();let state=states.get(key);
   if(!state){state={data:emptyData(),ready:null};states.set(key,state);}
