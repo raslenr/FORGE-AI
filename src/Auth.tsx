@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, Command, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Sparkles, X } from "lucide-react";
 import App from "./App";
 import { clearSession, readSession, writeSession, type OneClickSession } from "./auth-session";
@@ -16,6 +16,18 @@ async function account<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+async function createPkcePair() {
+  const random = crypto.getRandomValues(new Uint8Array(32));
+  const verifier = btoa(Array.from(random, byte => String.fromCharCode(byte)).join(""))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const challenge = btoa(Array.from(new Uint8Array(digest), byte => String.fromCharCode(byte)).join(""))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  return { verifier, challenge };
+}
+
+const PKCE_VERIFIER_KEY = "oneclick_pkce_verifier";
+
 function Brand() { return <a className="auth-brand" href="/"><span><Command size={21}/></span><b>1click<small>AI MARKETING TEAM</small></b></a>; }
 
 export function AuthPage() {
@@ -24,10 +36,12 @@ export function AuthPage() {
   const [stage,setStage]=useState<"account"|"workspace">(params.get("setup")==="workspace"?"workspace":"account");
   const [email,setEmail]=useState(""); const [password,setPassword]=useState(""); const [confirm,setConfirm]=useState("");
   const [workspaceName,setWorkspaceName]=useState(""); const [showPassword,setShowPassword]=useState(false);
-  const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [notice,setNotice]=useState("");
+  const [busy,setBusy]=useState(()=>{const query=new URLSearchParams(window.location.search);const hash=new URLSearchParams(window.location.hash.replace(/^#/, ""));const hasError=Boolean(hash.get("error_code")||query.get("error_code")||query.get("error"));const code=query.get("code")||"";const accessToken=hash.get("access_token")||"";const refreshToken=hash.get("refresh_token")||"";return !hasError&&(Boolean(code&&sessionStorage.getItem(PKCE_VERIFIER_KEY))||Boolean(accessToken&&refreshToken));}); const [error,setError]=useState(()=>{const query=new URLSearchParams(window.location.search);const hash=new URLSearchParams(window.location.hash.replace(/^#/, ""));const code=query.get("code")||"";const accessToken=hash.get("access_token")||"";const refreshToken=hash.get("refresh_token")||"";const errorCode=hash.get("error_code")||query.get("error_code")||query.get("error");const description=hash.get("error_description")||query.get("error_description");if(errorCode)return (description||"Email confirmation failed. Request a new confirmation email and try again.").slice(0,300);if(code&&!sessionStorage.getItem(PKCE_VERIFIER_KEY))return "This confirmation link was opened in a different browser session. Sign in with your password to continue.";if((code||accessToken||refreshToken)&&!(code||(accessToken&&refreshToken)))return "The confirmation response was incomplete. Please sign in or request a new confirmation email.";return "";}); const [notice,setNotice]=useState(()=>params.get("confirmed")==="1"?"Your email has been confirmed. Sign in to continue to your 1click workspace.":"");
+  const [canResendConfirmation,setCanResendConfirmation]=useState(true);
+  const confirmationStarted=useRef(false);
   const [configured,setConfigured]=useState<boolean|null>(null);
   useEffect(()=>{account<{configured:boolean}>("/api/account/config").then(x=>setConfigured(x.configured)).catch(()=>setConfigured(false));},[]);
-  const continueWithSession=async(user?: {id:string;email?:string})=>{
+  const continueWithSession=useCallback(async(user?: {id:string;email?:string})=>{
     const session:OneClickSession={authenticated:true,user};
     writeSession(session);
     const result=await account<{workspaces:Workspace[]}>("/api/account/workspaces",{method:"GET"});
@@ -36,6 +50,74 @@ export function AuthPage() {
       writeSession({...session,workspace_id:chosen.id});
       window.location.assign("/app");
     }else{setStage("workspace");setNotice("Your account is ready. Create your business workspace to continue.");}
+  },[]);
+  useEffect(()=>{
+    if(confirmationStarted.current)return;
+    const query=new URLSearchParams(window.location.search);
+    const hash=new URLSearchParams(window.location.hash.replace(/^#/,""));
+    const authCode=query.get("code")||"";
+    const accessToken=hash.get("access_token")||"";
+    const refreshToken=hash.get("refresh_token")||"";
+    const errorCode=hash.get("error_code")||query.get("error_code")||query.get("error");
+
+    if(!authCode&&!accessToken&&!refreshToken&&!errorCode){
+      return;
+    }
+
+    confirmationStarted.current=true;
+    // Remove one-time credentials from the address bar before making any network request.
+    const cleanUrl=new URL(window.location.href);
+    cleanUrl.searchParams.delete("code");
+    cleanUrl.hash="";
+    window.history.replaceState(null,document.title,`${cleanUrl.pathname}${cleanUrl.search}`);
+
+    if(errorCode){
+      return;
+    }
+
+    let exchangePath="/api/account/session/exchange";
+    let exchangeBody:Record<string,unknown>;
+    if(authCode){
+      const codeVerifier=sessionStorage.getItem(PKCE_VERIFIER_KEY)||"";
+      sessionStorage.removeItem(PKCE_VERIFIER_KEY);
+      if(!codeVerifier)return;
+      exchangePath="/api/account/session/exchange-code";
+      exchangeBody={auth_code:authCode,code_verifier:codeVerifier};
+    }else if(accessToken&&refreshToken){
+      // Supabase resend links may return an implicit session; validate it server-side before setting cookies.
+      sessionStorage.removeItem(PKCE_VERIFIER_KEY);
+      exchangeBody={access_token:accessToken,refresh_token:refreshToken,expires_in:Number(hash.get("expires_in"))||3600};
+    }else{
+      return;
+    }
+
+    void (async()=>{
+      try{
+        const result=await account<AuthPayload>(exchangePath,{method:"POST",body:JSON.stringify(exchangeBody)});
+        if(!result.authenticated||!result.user?.id)throw new Error("Email confirmation did not create a valid session.");
+        setMode("login");
+        setCanResendConfirmation(false);
+        setNotice("Email confirmed successfully. Preparing your workspace…");
+        await continueWithSession(result.user);
+      }catch(err){
+        setError(err instanceof Error?err.message:"Unable to complete email confirmation. Please sign in again.");
+      }finally{
+        setBusy(false);
+      }
+    })();
+  },[continueWithSession]);
+
+  const resendConfirmation=async()=>{
+    setBusy(true);setError("");setNotice("");
+    try{
+      await account<{success:boolean}>("/api/account/resend-confirmation",{
+        method:"POST",
+        body:JSON.stringify({email})
+      });
+      setNotice("If an unconfirmed account exists for this email, a fresh confirmation link has been sent.");
+    }catch(err){
+      setError(err instanceof Error?err.message:"Unable to request a new confirmation email.");
+    }finally{setBusy(false);}
   };
   const submitAccount=async(e:FormEvent)=>{
     e.preventDefault();setBusy(true);setError("");setNotice("");
@@ -43,9 +125,11 @@ export function AuthPage() {
       if(mode==="signup"){
         if(password!==confirm)throw new Error("Your passwords do not match.");
         if(password.length<12)throw new Error("Use at least 12 characters for a stronger password.");
-        const result=await account<AuthPayload>("/api/account/signup",{method:"POST",body:JSON.stringify({email,password})});
-        if(result.authenticated){await continueWithSession(result.user);}
-        else{setNotice("Check your email for the confirmation link. Once confirmed, return here and sign in.");setMode("login");}
+        const pkce=await createPkcePair();
+        sessionStorage.setItem(PKCE_VERIFIER_KEY,pkce.verifier);
+        const result=await account<AuthPayload>("/api/account/signup",{method:"POST",body:JSON.stringify({email,password,code_challenge:pkce.challenge})});
+        if(result.authenticated){sessionStorage.removeItem(PKCE_VERIFIER_KEY);setCanResendConfirmation(false);await continueWithSession(result.user);}
+        else{setCanResendConfirmation(true);setNotice("Check your email for the confirmation link. Open it to confirm your account, or request a fresh link below.");setMode("login");}
       }else{
         const result=await account<AuthPayload>("/api/account/login",{method:"POST",body:JSON.stringify({email,password})});
         if(!result.authenticated)throw new Error("Sign-in did not create a valid session.");
@@ -73,12 +157,13 @@ export function AuthPage() {
         {stage==="workspace"?<><div className="auth-icon"><Command size={21}/></div><div className="auth-card-kicker">ONE LAST STEP</div><h2>Create your workspace</h2><p>Give your business a home. You can add more team members later.</p>
           <form onSubmit={createWorkspace} className="auth-form"><label>Business or workspace name<input value={workspaceName} onChange={e=>setWorkspaceName(e.target.value)} required minLength={2} maxLength={100} placeholder="e.g. Studio Nova"/></label>{error&&<div className="auth-error"><X size={15}/>{error}</div>}{notice&&<div className="auth-notice"><CheckCircle2 size={15}/>{notice}</div>}<button disabled={busy}>{busy?"Creating workspace…":<>Create workspace <ArrowRight size={16}/></>}</button></form>
         </>:<><div className="auth-icon"><LockKeyhole size={21}/></div><div className="auth-card-kicker">{mode==="signup"?"START YOUR WORKSPACE":"WELCOME BACK"}</div><h2>{mode==="signup"?"Create your account":"Sign in to 1click"}</h2><p>{mode==="signup"?"Start building your business with a coordinated AI marketing team.":"Continue to your business workspace."}</p>
-          <div className="auth-tabs"><button type="button" className={mode==="login"?"active":""} onClick={()=>{setMode("login");setError("");setNotice("");}}>Sign in</button><button type="button" className={mode==="signup"?"active":""} onClick={()=>{setMode("signup");setError("");setNotice("");}}>Create account</button></div>
+          <div className="auth-tabs"><button type="button" className={mode==="login"?"active":""} onClick={()=>{setMode("login");setError("");setNotice("");}}>Sign in</button><button type="button" className={mode==="signup"?"active":""} onClick={()=>{setMode("signup");setCanResendConfirmation(false);setError("");setNotice("");}}>Create account</button></div>
           <form onSubmit={submitAccount} className="auth-form"><label>Email address<div className="auth-input-icon"><Mail size={16}/><input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="you@company.com"/></div></label><label>Password<div className="auth-input-icon"><LockKeyhole size={16}/><input type={showPassword?"text":"password"} autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} required minLength={mode==="signup"?12:1} placeholder={mode==="signup"?"At least 12 characters":"Your password"}/><button type="button" className="password-toggle" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?"Hide password":"Show password"}>{showPassword?<EyeOff size={16}/>:<Eye size={16}/>}</button></div></label>
             {mode==="signup"&&<label>Confirm password<input type="password" autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)} required minLength={12} placeholder="Enter your password again"/></label>}
             {error&&<div className="auth-error"><X size={15}/>{error}</div>}{notice&&<div className="auth-notice"><CheckCircle2 size={15}/>{notice}</div>}
             {!configured&&<div className="auth-error"><X size={15}/>Customer authentication is not configured. Check SUPABASE_URL and SUPABASE_ANON_KEY in the server environment.</div>}
             <button disabled={busy||!configured}>{busy?"Please wait…":<>{mode==="signup"?"Create your account":"Sign in"} <ArrowRight size={16}/></>}</button>
+            {canResendConfirmation&&mode==="login"&&<button type="button" className="auth-resend" onClick={resendConfirmation} disabled={busy||!email.trim()}>{busy?"Sending…":"Resend confirmation email"}</button>}
           </form><div className="auth-secure"><ShieldCheck size={14}/> Encrypted session · Secure account access</div>
         </>}
       </section>
