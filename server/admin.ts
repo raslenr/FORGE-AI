@@ -111,30 +111,36 @@ function encrypt(value:string) {
 export async function getAIProviderConfig(agentId?: string): Promise<AIProviderConfig | null> {
   const s = await loadState();
   const agent = agentId ? s.agents.find((item) => item.id === agentId) : undefined;
-  const assignedProvider = agent ? s.providers.find((item) => item.id === agent.providerId) : undefined;
-  const candidates = assignedProvider
-    ? [assignedProvider, ...s.providers.filter((item) => item.id !== assignedProvider.id)]
-    : s.providers;
-  const provider = candidates.find((item) => item.enabled && Boolean(item.encryptedKey) && Boolean(item.endpoint.trim()));
+  const explicitlyAssigned = Boolean(agent && agent.providerId !== "default");
+  const provider = s.providers.find((item) =>
+    item.enabled &&
+    Boolean(item.encryptedKey) &&
+    Boolean(item.endpoint.trim()) &&
+    (!explicitlyAssigned || item.id === agent?.providerId)
+  );
+
+  if (explicitlyAssigned && !provider) return null;
+
   if (provider?.encryptedKey) {
     const apiKey = decrypt(provider.encryptedKey);
-    if (apiKey && provider.endpoint.trim()) {
+    if (apiKey) {
       return {
         apiKey,
         baseURL: provider.endpoint.trim(),
-        model: (agent?.model || provider.model || process.env.AI_MODEL || "auto:fast").trim(),
+        model: agent?.model?.trim() || provider.model.trim() || process.env.AI_MODEL?.trim() || "auto:fast",
         providerId: provider.id,
         providerName: provider.name,
       };
     }
   }
+
   const apiKey = process.env.API_KEY?.trim();
   const baseURL = process.env.API_BASE_URL?.trim();
   if (apiKey && baseURL) {
     return {
       apiKey,
       baseURL,
-      model: (agent?.model || process.env.AI_MODEL || assignedProvider?.model || "auto:fast").trim(),
+      model: agent?.model?.trim() || process.env.AI_MODEL?.trim() || "auto:fast",
       providerId: "environment",
       providerName: "Environment fallback",
     };
