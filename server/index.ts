@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { generateAndSaveCreative, type GeneratedAsset } from "./creative";
 import * as store from "./store";
-import adminRouter from "./admin";
+import adminRouter, { getAIProviderConfig } from "./admin";
 import accountRouter, { requireWorkspace } from "./auth";
 
 const app = express();
@@ -24,17 +24,21 @@ app.use("/api", (req, res, next) => {
 
 app.use("/generated-assets", express.static(path.resolve("generated-assets")));
 
-const apiKey = process.env.API_KEY;
-const baseURL = process.env.API_BASE_URL;
-const model = process.env.AI_MODEL || "auto:fast";
+async function createAIClient(agentId?: string) {
+  const config = await getAIProviderConfig(agentId);
+  if (!config) {
+    throw new Error("AI is not configured. Add an enabled provider with an API key in Admin → Providers, or configure API_KEY and API_BASE_URL in .env.");
+  }
+  return {
+    client: new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL, timeout: 120000, maxRetries: 1 }),
+    model: config.model,
+    providerName: config.providerName,
+  };
+}
 
-const ai = apiKey && baseURL
-  ? new OpenAI({ apiKey, baseURL, timeout: 120000, maxRetries: 1 })
-  : null;
-
-async function askAI(system: string, user: string): Promise<string> {
-  if (!ai) throw new Error("AI is not configured. Check the server .env file.");
-  const response = await ai.chat.completions.create({
+async function askAI(system: string, user: string, agentId?: string): Promise<string> {
+  const { client, model } = await createAIClient(agentId);
+  const response = await client.chat.completions.create({
     model,
     temperature: 0.7,
     messages: [
@@ -45,14 +49,13 @@ async function askAI(system: string, user: string): Promise<string> {
   return response.choices[0]?.message?.content?.trim() || "No response was returned.";
 }
 
-app.get("/api/health", (_req, res) => {
-  res.json({
-    status: "ok",
-    service: "1click",
-    aiConfigured: Boolean(ai),
-    model,
-    agents: 8,
-  });
+app.get("/api/health", async (_req, res) => {
+  try {
+    const config = await getAIProviderConfig();
+    res.json({ status: "ok", service: "1click", aiConfigured: Boolean(config), model: config?.model || process.env.AI_MODEL || "auto:fast", provider: config?.providerName || null, agents: 8 });
+  } catch {
+    res.json({ status: "ok", service: "1click", aiConfigured: false, model: process.env.AI_MODEL || "auto:fast", provider: null, agents: 8 });
+  }
 });
 
 app.get("/api/business", async (_req, res) => res.json({ business: await store.getBusiness() }));
@@ -144,9 +147,6 @@ const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
 if (prompt.length < 10) {
   return res.status(400).json({ error: "A content brief of at least 10 characters is required." });
 }
-if (!ai) {
-  return res.status(503).json({ error: "AI is not configured. Check your server .env settings." });
-}
 const brand = await store.getBrand();
 const business = await store.getBusiness();
 const system = `You are FORGE AI's content specialist. Create high-quality, actionable ${body.contentType || "marketing"} content. Use the supplied brand context and never invent products, prices, customers or performance claims. Respond in ${body.language || "English"}.`;
@@ -206,15 +206,9 @@ app.post("/api/creative/generate", async (req, res) => {
       error: "Your creative brief must contain between 20 and 3000 characters.",
     });
   }
-
-  if (!ai) {
-    return res.status(503).json({
-      error: "AI is not configured. Check your server .env settings.",
-    });
-  }
-
-  try {
-    const asset = await generateAndSaveCreative(ai, prompt, category, size);
+try {
+    const { client } = await createAIClient("creative-director");
+    const asset = await generateAndSaveCreative(client, prompt, category, size);
     return res.json({ success: true, asset });
   } catch (error) {
     console.error("Creative image generation failed:", error);
@@ -231,14 +225,7 @@ app.post("/api/missions/stream", async (req, res) => {
       error: "Business name, industry and objective are required.",
     });
   }
-
-  if (!ai) {
-    return res.status(503).json({
-      error: "AI is not configured. Check your server .env settings.",
-    });
-  }
-
-  res.setHeader("Content-Type", "text/event-stream");
+res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache, no-transform");
   res.setHeader("Connection", "keep-alive");
   res.flushHeaders();
@@ -516,8 +503,9 @@ Respond in ${context.language}.
       });
 
       try {
+        const { client } = await createAIClient("creative-director");
         const asset = await generateAndSaveCreative(
-          ai!,
+          client,
           task.prompt,
           task.category,
           task.size
@@ -679,7 +667,7 @@ app.use((req, res, next) => {
 });
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`1click backend running at http://127.0.0.1:${PORT}`);
-  console.log(`AI configured: ${Boolean(ai)} | Model: ${model}`);
+  console.log("AI provider configuration is loaded dynamically from Admin settings or environment fallback.");
 });
 
 
