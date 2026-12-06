@@ -152,7 +152,7 @@ const business = await store.getBusiness();
 const system = `You are FORGE AI's content specialist. Create high-quality, actionable ${body.contentType || "marketing"} content. Use the supplied brand context and never invent products, prices, customers or performance claims. Respond in ${body.language || "English"}.`;
 const user = `BUSINESS: ${JSON.stringify(business)}\nBRAND: ${JSON.stringify(brand)}\nPLATFORM: ${body.platform || "General"}\nTONE: ${body.tone || "Professional"}\nAUDIENCE: ${body.audience || "Not specified"}\nOBJECTIVE: ${body.objective || "Not specified"}\nLENGTH: ${body.length || "Medium"}\nBRIEF: ${prompt}`;
 try {
-  const content = await askAI(system, user);
+  const content = await askAI(system, user, "seo-content");
   return res.json({ success: true, content });
 } catch (error) {
   return res.status(502).json({ error: error instanceof Error ? error.message : "Content generation failed." });
