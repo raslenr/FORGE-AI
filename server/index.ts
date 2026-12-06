@@ -225,6 +225,12 @@ app.post("/api/missions/stream", async (req, res) => {
       error: "Business name, industry and objective are required.",
     });
   }
+  try {
+    await createAIClient("cmo");
+  } catch (error) {
+    return res.status(503).json({ error: error instanceof Error ? error.message : "AI provider is not configured." });
+  }
+
 res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache, no-transform");
   res.setHeader("Connection", "keep-alive");
@@ -308,7 +314,8 @@ res.setHeader("Content-Type", "text/event-stream");
     const plan = await askAI(
       `You are the Chief Marketing Officer of FORGE AI, an expert global digital marketing department.
 The authoritative mission date is ${context.missionDate}. Create a focused, realistic mission brief. Define priorities, target customers, strategic direction and proposed KPIs. The only specialists available for assignment are: ${specialists.map((specialist) => specialist.name).join(", ")}. Assign work using these exact names only. Do not invent, rename, merge or substitute specialist roles. Give each specialist a clear, relevant responsibility. STRICT FACT RULES: use only facts supplied in the business context; never invent business facilities, products, prices, offers, history, customer data, competitors, research, statistics or analytics. Explicitly label assumptions and hypotheses. Treat all promotions, discounts and spending as proposals requiring owner approval. KPI targets are proposed targets, never actual results. Respond in ${context.language}.`,
-      `BUSINESS CONTEXT:\n${contextText}\n\nMISSION:\n${objective}\n\nCreate the department's strategic brief.`
+      `BUSINESS CONTEXT:\n${contextText}\n\nMISSION:\n${objective}\n\nCreate the department's strategic brief.`,
+      "cmo"
     );
 
     outputs.push({ agent: "cmo", name: "Chief Marketing Officer", output: plan });
@@ -331,7 +338,8 @@ The authoritative mission date is ${context.missionDate}. Create a focused, real
         `You are the ${specialist.name}, a senior specialist inside FORGE AI's coordinated marketing department.
 Your responsibility: ${specialist.role}
 The authoritative mission date is ${context.missionDate}. Collaborate with the CMO and other specialists. STRICT FACT RULES: use only supplied business facts. Never invent facilities, products, prices, offers, competitors, research, demographics, statistics, customer behavior or analytics. Clearly label assumptions, hypotheses and recommendations. Never present a proposed promotion or budget as approved. Never present KPI targets as actual results. If information is unavailable, say so and explain how to obtain it. Respond in ${context.language}.`,
-        `BUSINESS:\n${contextText}\n\nCMO STRATEGIC BRIEF:\n${plan}\n\nOTHER AGENT FINDINGS:\n${sharedContext}\n\nProduce your specialist deliverable for this mission.`
+        `BUSINESS:\n${contextText}\n\nCMO STRATEGIC BRIEF:\n${plan}\n\nOTHER AGENT FINDINGS:\n${sharedContext}\n\nProduce your specialist deliverable for this mission.`,
+        specialist.id
       );
 
       outputs.push({ agent: specialist.id, name: specialist.name, output });
@@ -391,7 +399,8 @@ Respond in ${context.language}.
 
     let audit = await askAI(
       auditSystemPrompt,
-      buildAuditInput()
+      buildAuditInput(),
+      "auditor"
     );
 
     let auditApproved = /^\s*APPROVED\b/i.test(audit);
@@ -418,7 +427,8 @@ Respond in ${context.language}.
 
         const revision = await askAI(
           `You are the ${target.name}. The independent Auditor has rejected part of your deliverable. Correct every issue in the feedback. Do not introduce unsupported facts. Preserve valid work and return the complete corrected deliverable. The authoritative mission date is ${context.missionDate}. Respond in ${context.language}.`,
-          `BUSINESS CONTEXT:\n${contextText}\n\nPREVIOUS DELIVERABLE:\n${previous}\n\nAUDITOR FEEDBACK:\n${audit}\n\nReturn the complete corrected deliverable.`
+          `BUSINESS CONTEXT:\n${contextText}\n\nPREVIOUS DELIVERABLE:\n${previous}\n\nAUDITOR FEEDBACK:\n${audit}\n\nReturn the complete corrected deliverable.`,
+          target.id
         );
 
         const outputIndex = outputs.findIndex(x => x.agent === target.id);
@@ -442,7 +452,8 @@ Respond in ${context.language}.
 
           audit = await askAI(
             `${auditSystemPrompt}\n\nMANDATORY POST-REVISION RECHECK: Verify whether the previous rejection was genuinely corrected. Do not automatically approve. If critical problems remain, identify the remaining issue. No second specialist revision is permitted.`,
-            buildAuditInput()
+            buildAuditInput(),
+            "auditor"
           );
 
           auditApproved = /^\s*APPROVED\b/i.test(audit);
@@ -598,7 +609,8 @@ STRICT BUSINESS RULES:
 
 AUDIT STATUS: ${auditUnresolved ? "ISSUES REMAIN — explain only the practical impact and do not call the plan approved." : "Internal factual review passed. This does not mean external actions have been executed."}
 The final report must feel like a helpful business partner handing the owner a clear plan, ready-made work and a small number of next steps — not a marketing textbook.`,
-      `BUSINESS:\n${contextText}\n\nMISSION:\n${objective}\n\nDEPARTMENT WORK (internal source material; synthesize for the owner, do not expose agent-by-agent reports):\n${outputs.map(x => `### ${x.name}\n${x.output}`).join("\n\n")}\n\nGENERATED ASSETS:\n${JSON.stringify(assets, null, 2)}\n\nAUDITOR REVIEW (internal quality check; summarize only material issues):\n${audit}`
+      `BUSINESS:\n${contextText}\n\nMISSION:\n${objective}\n\nDEPARTMENT WORK (internal source material; synthesize for the owner, do not expose agent-by-agent reports):\n${outputs.map(x => `### ${x.name}\n${x.output}`).join("\n\n")}\n\nGENERATED ASSETS:\n${JSON.stringify(assets, null, 2)}\n\nAUDITOR REVIEW (internal quality check; summarize only material issues):\n${audit}`,
+      "cmo"
     );
 
     send("mission_completed", {
