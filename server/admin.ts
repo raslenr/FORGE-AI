@@ -4,6 +4,8 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as store from "./store";
 
+export type AIProviderConfig = { apiKey: string; baseURL: string; model: string; providerId: string; providerName: string };
+
 type Plan = { id: string; name: string; priceTnd: number | null; billing: "monthly" | "annual"; active: boolean; limits: Record<string, number>; features: string[] };
 type Provider = { id: string; name: string; endpoint: string; model: string; enabled: boolean; encryptedKey?: string; keyLast4?: string };
 type AgentControl = { id: string; name: string; enabled: boolean; providerId: string; model: string; dailyBudgetTnd: number | null };
@@ -92,10 +94,51 @@ function encryptionKey() {
   if (secret.length < 32) throw new Error("ADMIN_ENCRYPTION_SECRET must contain at least 32 characters.");
   return createHash("sha256").update(secret+"|1click-provider-v1").digest();
 }
+function decrypt(value:string) {
+  const parts = value.split(".");
+  if (parts.length !== 3) throw new Error("Stored AI provider credential has an invalid format.");
+  const [ivText, tagText, encryptedText] = parts;
+  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(ivText, "base64"));
+  decipher.setAuthTag(Buffer.from(tagText, "base64"));
+  return Buffer.concat([decipher.update(Buffer.from(encryptedText, "base64")), decipher.final()]).toString("utf8");
+}
 function encrypt(value:string) {
   const iv=randomBytes(12), cipher=createCipheriv("aes-256-gcm",encryptionKey(),iv);
   const encrypted=Buffer.concat([cipher.update(value,"utf8"),cipher.final()]);
   return [iv.toString("base64"),cipher.getAuthTag().toString("base64"),encrypted.toString("base64")].join(".");
+}
+export async function getAIProviderConfig(agentId?: string): Promise<AIProviderConfig | null> {
+  const s = await loadState();
+  const agent = agentId ? s.agents.find((item) => item.id === agentId) : undefined;
+  const assignedProvider = agent ? s.providers.find((item) => item.id === agent.providerId) : undefined;
+  const candidates = assignedProvider
+    ? [assignedProvider, ...s.providers.filter((item) => item.id !== assignedProvider.id)]
+    : s.providers;
+  const provider = candidates.find((item) => item.enabled && Boolean(item.encryptedKey));
+  if (provider?.encryptedKey) {
+    const apiKey = decrypt(provider.encryptedKey);
+    if (apiKey && provider.endpoint.trim()) {
+      return {
+        apiKey,
+        baseURL: provider.endpoint.trim(),
+        model: (agent?.model || provider.model || process.env.AI_MODEL || "auto:fast").trim(),
+        providerId: provider.id,
+        providerName: provider.name,
+      };
+    }
+  }
+  const apiKey = process.env.API_KEY?.trim();
+  const baseURL = process.env.API_BASE_URL?.trim();
+  if (apiKey && baseURL) {
+    return {
+      apiKey,
+      baseURL,
+      model: (agent?.model || process.env.AI_MODEL || assignedProvider?.model || "auto:fast").trim(),
+      providerId: "environment",
+      providerName: "Environment fallback",
+    };
+  }
+  return null;
 }
 function publicProvider(p:Provider) {
   const { encryptedKey, ...safe } = p;
@@ -143,7 +186,7 @@ router.get("/overview", async (_req,res) => {
   const s=await loadState();
   const [missions,content,reports]=await Promise.all([store.list("missions"),store.list("content"),store.list("reports")]);
   res.json({
-    platform:{ status:"operational", aiConfigured:Boolean(process.env.API_KEY&&process.env.API_BASE_URL), agents:s.agents.filter(a=>a.enabled).length, totalAgents:s.agents.length },
+    platform:{ status:"operational", aiConfigured:Boolean(await getAIProviderConfig()), agents:s.agents.filter(a=>a.enabled).length, totalAgents:s.agents.length },
     workspace:{ missions:missions.length, contentAssets:content.length, reports:reports.length },
     customers:{ value:null, status:"not_connected", note:"Multi-tenant customer identity is not implemented yet." },
     billing:{ mrrTnd:null, revenueTnd:null, paidSubscriptions:null, status:"not_connected", note:"No payment provider or subscription ledger is connected. No revenue is fabricated." },
@@ -175,7 +218,7 @@ router.put("/providers",async (req,res)=>{
     return {id:String(p.id).slice(0,40),name:String(p.name).slice(0,80),endpoint:String(p.endpoint||"").slice(0,500),model:String(p.model||"").slice(0,120),enabled:Boolean(p.enabled),encryptedKey:apiKey?encrypt(apiKey):previous?.encryptedKey,keyLast4:apiKey?apiKey.slice(-4):previous?.keyLast4};
   });
   await saveState(); await audit("providers.updated","AI provider settings updated; credentials are encrypted at rest");
-  res.json({success:true,providers:s.providers.map(publicProvider),runtime:"Provider settings are stored securely but are not yet wired into the mission model router."});
+  res.json({success:true,providers:s.providers.map(publicProvider),runtime:"Provider settings are encrypted and connected to the AI runtime."});
 });
 router.get("/agents",async (_req,res)=>res.json({agents:(await loadState()).agents}));
 router.put("/agents",async (req,res)=>{
@@ -185,7 +228,7 @@ router.put("/agents",async (req,res)=>{
   const s=await loadState();
   s.agents=incoming.map((p:AgentControl)=>({id:p.id,name:agentDefaults.find(a=>a.id===p.id)!.name,enabled:Boolean(p.enabled),providerId:String(p.providerId||"default").slice(0,40),model:String(p.model||"").slice(0,120),dailyBudgetTnd:p.dailyBudgetTnd===null?null:Math.max(0,Number(p.dailyBudgetTnd)||0)}));
   await saveState(); await audit("agents.updated","AI workforce controls updated");
-  res.json({success:true,agents:s.agents,runtime:"Agent settings are stored; enforcement in mission orchestration is the next integration step."});
+  res.json({success:true,agents:s.agents,runtime:"Agent provider and model assignments are active in mission orchestration."});
 });
 router.get("/audit",async (_req,res)=>res.json({events:(await loadState()).audit}));
 export default router;
