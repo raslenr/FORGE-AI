@@ -226,9 +226,11 @@ app.post("/api/missions/stream", async (req, res) => {
     });
   }
   try {
-    await createAIClient("cmo");
+    for (const agentId of ["cmo", ...specialists.map((specialist) => specialist.id), "auditor"]) {
+      await createAIClient(agentId);
+    }
   } catch (error) {
-    return res.status(503).json({ error: error instanceof Error ? error.message : "AI provider is not configured." });
+    return res.status(503).json({ error: error instanceof Error ? error.message : "An assigned AI provider is not configured." });
   }
 
 res.setHeader("Content-Type", "text/event-stream");
