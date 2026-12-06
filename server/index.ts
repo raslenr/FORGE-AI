@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { generateAndSaveCreative, type GeneratedAsset } from "./creative";
 import * as store from "./store";
-import adminRouter from "./admin";
+import adminRouter, { getAIProviderConfig } from "./admin";
 import accountRouter, { requireWorkspace } from "./auth";
 
 const app = express();
@@ -24,17 +24,21 @@ app.use("/api", (req, res, next) => {
 
 app.use("/generated-assets", express.static(path.resolve("generated-assets")));
 
-const apiKey = process.env.API_KEY;
-const baseURL = process.env.API_BASE_URL;
-const model = process.env.AI_MODEL || "auto:fast";
+async function createAIClient(agentId?: string) {
+  const config = await getAIProviderConfig(agentId);
+  if (!config) {
+    throw new Error("AI is not configured. Add an enabled provider with an API key in Admin → Providers, or configure API_KEY and API_BASE_URL in .env.");
+  }
+  return {
+    client: new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL, timeout: 120000, maxRetries: 1 }),
+    model: config.model,
+    providerName: config.providerName,
+  };
+}
 
-const ai = apiKey && baseURL
-  ? new OpenAI({ apiKey, baseURL, timeout: 120000, maxRetries: 1 })
-  : null;
-
-async function askAI(system: string, user: string): Promise<string> {
-  if (!ai) throw new Error("AI is not configured. Check the server .env file.");
-  const response = await ai.chat.completions.create({
+async function askAI(system: string, user: string, agentId?: string): Promise<string> {
+  const { client, model } = await createAIClient(agentId);
+  const response = await client.chat.completions.create({
     model,
     temperature: 0.7,
     messages: [
@@ -45,14 +49,13 @@ async function askAI(system: string, user: string): Promise<string> {
   return response.choices[0]?.message?.content?.trim() || "No response was returned.";
 }
 
-app.get("/api/health", (_req, res) => {
-  res.json({
-    status: "ok",
-    service: "1click",
-    aiConfigured: Boolean(ai),
-    model,
-    agents: 8,
-  });
+app.get("/api/health", async (_req, res) => {
+  try {
+    const config = await getAIProviderConfig();
+    res.json({ status: "ok", service: "1click", aiConfigured: Boolean(config), model: config?.model || process.env.AI_MODEL || "auto:fast", provider: config?.providerName || null, agents: 8 });
+  } catch {
+    res.json({ status: "ok", service: "1click", aiConfigured: false, model: process.env.AI_MODEL || "auto:fast", provider: null, agents: 8 });
+  }
 });
 
 app.get("/api/business", async (_req, res) => res.json({ business: await store.getBusiness() }));
@@ -144,15 +147,12 @@ const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
 if (prompt.length < 10) {
   return res.status(400).json({ error: "A content brief of at least 10 characters is required." });
 }
-if (!ai) {
-  return res.status(503).json({ error: "AI is not configured. Check your server .env settings." });
-}
 const brand = await store.getBrand();
 const business = await store.getBusiness();
 const system = `You are FORGE AI's content specialist. Create high-quality, actionable ${body.contentType || "marketing"} content. Use the supplied brand context and never invent products, prices, customers or performance claims. Respond in ${body.language || "English"}.`;
 const user = `BUSINESS: ${JSON.stringify(business)}\nBRAND: ${JSON.stringify(brand)}\nPLATFORM: ${body.platform || "General"}\nTONE: ${body.tone || "Professional"}\nAUDIENCE: ${body.audience || "Not specified"}\nOBJECTIVE: ${body.objective || "Not specified"}\nLENGTH: ${body.length || "Medium"}\nBRIEF: ${prompt}`;
 try {
-  const content = await askAI(system, user);
+  const content = await askAI(system, user, "seo-content");
   return res.json({ success: true, content });
 } catch (error) {
   return res.status(502).json({ error: error instanceof Error ? error.message : "Content generation failed." });
@@ -206,15 +206,9 @@ app.post("/api/creative/generate", async (req, res) => {
       error: "Your creative brief must contain between 20 and 3000 characters.",
     });
   }
-
-  if (!ai) {
-    return res.status(503).json({
-      error: "AI is not configured. Check your server .env settings.",
-    });
-  }
-
-  try {
-    const asset = await generateAndSaveCreative(ai, prompt, category, size);
+try {
+    const { client } = await createAIClient("creative-director");
+    const asset = await generateAndSaveCreative(client, prompt, category, size);
     return res.json({ success: true, asset });
   } catch (error) {
     console.error("Creative image generation failed:", error);
@@ -231,14 +225,15 @@ app.post("/api/missions/stream", async (req, res) => {
       error: "Business name, industry and objective are required.",
     });
   }
-
-  if (!ai) {
-    return res.status(503).json({
-      error: "AI is not configured. Check your server .env settings.",
-    });
+  try {
+    for (const agentId of ["cmo", ...specialists.map((specialist) => specialist.id), "auditor"]) {
+      await createAIClient(agentId);
+    }
+  } catch (error) {
+    return res.status(503).json({ error: error instanceof Error ? error.message : "An assigned AI provider is not configured." });
   }
 
-  res.setHeader("Content-Type", "text/event-stream");
+res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache, no-transform");
   res.setHeader("Connection", "keep-alive");
   res.flushHeaders();
@@ -321,7 +316,8 @@ app.post("/api/missions/stream", async (req, res) => {
     const plan = await askAI(
       `You are the Chief Marketing Officer of FORGE AI, an expert global digital marketing department.
 The authoritative mission date is ${context.missionDate}. Create a focused, realistic mission brief. Define priorities, target customers, strategic direction and proposed KPIs. The only specialists available for assignment are: ${specialists.map((specialist) => specialist.name).join(", ")}. Assign work using these exact names only. Do not invent, rename, merge or substitute specialist roles. Give each specialist a clear, relevant responsibility. STRICT FACT RULES: use only facts supplied in the business context; never invent business facilities, products, prices, offers, history, customer data, competitors, research, statistics or analytics. Explicitly label assumptions and hypotheses. Treat all promotions, discounts and spending as proposals requiring owner approval. KPI targets are proposed targets, never actual results. Respond in ${context.language}.`,
-      `BUSINESS CONTEXT:\n${contextText}\n\nMISSION:\n${objective}\n\nCreate the department's strategic brief.`
+      `BUSINESS CONTEXT:\n${contextText}\n\nMISSION:\n${objective}\n\nCreate the department's strategic brief.`,
+      "cmo"
     );
 
     outputs.push({ agent: "cmo", name: "Chief Marketing Officer", output: plan });
@@ -344,7 +340,8 @@ The authoritative mission date is ${context.missionDate}. Create a focused, real
         `You are the ${specialist.name}, a senior specialist inside FORGE AI's coordinated marketing department.
 Your responsibility: ${specialist.role}
 The authoritative mission date is ${context.missionDate}. Collaborate with the CMO and other specialists. STRICT FACT RULES: use only supplied business facts. Never invent facilities, products, prices, offers, competitors, research, demographics, statistics, customer behavior or analytics. Clearly label assumptions, hypotheses and recommendations. Never present a proposed promotion or budget as approved. Never present KPI targets as actual results. If information is unavailable, say so and explain how to obtain it. Respond in ${context.language}.`,
-        `BUSINESS:\n${contextText}\n\nCMO STRATEGIC BRIEF:\n${plan}\n\nOTHER AGENT FINDINGS:\n${sharedContext}\n\nProduce your specialist deliverable for this mission.`
+        `BUSINESS:\n${contextText}\n\nCMO STRATEGIC BRIEF:\n${plan}\n\nOTHER AGENT FINDINGS:\n${sharedContext}\n\nProduce your specialist deliverable for this mission.`,
+        specialist.id
       );
 
       outputs.push({ agent: specialist.id, name: specialist.name, output });
@@ -404,7 +401,8 @@ Respond in ${context.language}.
 
     let audit = await askAI(
       auditSystemPrompt,
-      buildAuditInput()
+      buildAuditInput(),
+      "auditor"
     );
 
     let auditApproved = /^\s*APPROVED\b/i.test(audit);
@@ -431,7 +429,8 @@ Respond in ${context.language}.
 
         const revision = await askAI(
           `You are the ${target.name}. The independent Auditor has rejected part of your deliverable. Correct every issue in the feedback. Do not introduce unsupported facts. Preserve valid work and return the complete corrected deliverable. The authoritative mission date is ${context.missionDate}. Respond in ${context.language}.`,
-          `BUSINESS CONTEXT:\n${contextText}\n\nPREVIOUS DELIVERABLE:\n${previous}\n\nAUDITOR FEEDBACK:\n${audit}\n\nReturn the complete corrected deliverable.`
+          `BUSINESS CONTEXT:\n${contextText}\n\nPREVIOUS DELIVERABLE:\n${previous}\n\nAUDITOR FEEDBACK:\n${audit}\n\nReturn the complete corrected deliverable.`,
+          target.id
         );
 
         const outputIndex = outputs.findIndex(x => x.agent === target.id);
@@ -455,7 +454,8 @@ Respond in ${context.language}.
 
           audit = await askAI(
             `${auditSystemPrompt}\n\nMANDATORY POST-REVISION RECHECK: Verify whether the previous rejection was genuinely corrected. Do not automatically approve. If critical problems remain, identify the remaining issue. No second specialist revision is permitted.`,
-            buildAuditInput()
+            buildAuditInput(),
+            "auditor"
           );
 
           auditApproved = /^\s*APPROVED\b/i.test(audit);
@@ -516,8 +516,9 @@ Respond in ${context.language}.
       });
 
       try {
+        const { client } = await createAIClient("creative-director");
         const asset = await generateAndSaveCreative(
-          ai!,
+          client,
           task.prompt,
           task.category,
           task.size
@@ -610,7 +611,8 @@ STRICT BUSINESS RULES:
 
 AUDIT STATUS: ${auditUnresolved ? "ISSUES REMAIN — explain only the practical impact and do not call the plan approved." : "Internal factual review passed. This does not mean external actions have been executed."}
 The final report must feel like a helpful business partner handing the owner a clear plan, ready-made work and a small number of next steps — not a marketing textbook.`,
-      `BUSINESS:\n${contextText}\n\nMISSION:\n${objective}\n\nDEPARTMENT WORK (internal source material; synthesize for the owner, do not expose agent-by-agent reports):\n${outputs.map(x => `### ${x.name}\n${x.output}`).join("\n\n")}\n\nGENERATED ASSETS:\n${JSON.stringify(assets, null, 2)}\n\nAUDITOR REVIEW (internal quality check; summarize only material issues):\n${audit}`
+      `BUSINESS:\n${contextText}\n\nMISSION:\n${objective}\n\nDEPARTMENT WORK (internal source material; synthesize for the owner, do not expose agent-by-agent reports):\n${outputs.map(x => `### ${x.name}\n${x.output}`).join("\n\n")}\n\nGENERATED ASSETS:\n${JSON.stringify(assets, null, 2)}\n\nAUDITOR REVIEW (internal quality check; summarize only material issues):\n${audit}`,
+      "cmo"
     );
 
     send("mission_completed", {
@@ -679,7 +681,7 @@ app.use((req, res, next) => {
 });
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`1click backend running at http://127.0.0.1:${PORT}`);
-  console.log(`AI configured: ${Boolean(ai)} | Model: ${model}`);
+  console.log("AI provider configuration is loaded dynamically from Admin settings or environment fallback.");
 });
 
 
