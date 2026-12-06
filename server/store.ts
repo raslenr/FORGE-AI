@@ -107,7 +107,10 @@ function fromDatabase(row: DatabaseRecord): RecordWithId {
   return { ...(row.payload || {}), id: row.id, createdAt: row.created_at, updatedAt: row.updated_at };
 }
 function toPayload(value: Record<string, unknown>) {
-  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...payload } = value;
+  const payload = { ...value };
+  delete payload.id;
+  delete payload.createdAt;
+  delete payload.updatedAt;
   return payload;
 }
 function recordEndpoint(type: Collection, extra = "") {
