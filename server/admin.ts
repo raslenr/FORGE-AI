@@ -2,6 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { createHmac, randomBytes, timingSafeEqual, createCipheriv, createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import OpenAI from "openai";
 import * as store from "./store";
 
 export type AIProviderConfig = { apiKey: string; baseURL: string; model: string; providerId: string; providerName: string };
@@ -114,7 +115,7 @@ export async function getAIProviderConfig(agentId?: string): Promise<AIProviderC
   const candidates = assignedProvider
     ? [assignedProvider, ...s.providers.filter((item) => item.id !== assignedProvider.id)]
     : s.providers;
-  const provider = candidates.find((item) => item.enabled && Boolean(item.encryptedKey));
+  const provider = candidates.find((item) => item.enabled && Boolean(item.encryptedKey) && Boolean(item.endpoint.trim()));
   if (provider?.encryptedKey) {
     const apiKey = decrypt(provider.encryptedKey);
     if (apiKey && provider.endpoint.trim()) {
@@ -219,6 +220,25 @@ router.put("/providers",async (req,res)=>{
   });
   await saveState(); await audit("providers.updated","AI provider settings updated; credentials are encrypted at rest");
   res.json({success:true,providers:s.providers.map(publicProvider),runtime:"Provider settings are encrypted and connected to the AI runtime."});
+});
+router.post("/providers/test",async (req,res)=>{
+  const providerId=typeof req.body?.providerId==="string"?req.body.providerId:"";
+  const provider=(await loadState()).providers.find((item)=>item.id===providerId);
+  if(!provider) return res.status(404).json({error:"Provider not found."});
+  if(!provider.enabled) return res.status(400).json({error:"Enable this provider before testing it."});
+  if(!provider.encryptedKey||!provider.endpoint.trim()) return res.status(400).json({error:"Save an API key and base URL before testing this provider."});
+  const model=provider.model.trim()||process.env.AI_MODEL||"auto:fast";
+  try {
+    const client=new OpenAI({apiKey:decrypt(provider.encryptedKey),baseURL:provider.endpoint.trim(),timeout:30000,maxRetries:0});
+    const result=await client.chat.completions.create({model,messages:[{role:"user",content:"Reply with exactly: 1click connection successful."}]});
+    const answer=result.choices[0]?.message?.content?.trim();
+    if(!answer) return res.status(502).json({error:"The provider responded but returned no text."});
+    await audit("providers.tested",`AI provider connection test succeeded: ${provider.name}`);
+    return res.json({success:true,provider:provider.name,model,message:answer});
+  } catch(error) {
+    const status=typeof error==="object"&&error!==null&&"status" in error?Number((error as {status?:unknown}).status):0;
+    return res.status(502).json({error:status?`Provider request failed (HTTP ${status}). Verify the API key, base URL and model.`:"Provider connection failed. Verify the API key, base URL and model."});
+  }
 });
 router.get("/agents",async (_req,res)=>res.json({agents:(await loadState()).agents}));
 router.put("/agents",async (req,res)=>{
