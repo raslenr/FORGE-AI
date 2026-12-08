@@ -35,6 +35,16 @@ The inspected production schema already contains:
 
 All listed public tables had RLS enabled at the time of inspection. The five recorded production migrations include tenant workspace storage and billing/onboarding foundations. Existing plan IDs are retained; do not create duplicate billing tables.
 
+
+
+### Production reconciliation findings (read-only, 8 December 2026)
+
+The live Supabase project currently reports plan IDs `starter`, `growth`, and `pro`, with stored monthly prices 19, 49, and 99 TND. The inspected GitHub admin defaults instead use `basic`, `pro`, and `ultra` with prices unset. These are not the same identifiers or commercial configuration. Do not rename, delete, overwrite, or seed plans automatically. Before billing work, explicitly map the existing live subscriptions and entitlements to the intended Basic/Pro/Ultra offer, preserving all existing customer references.
+
+There is also a migration-history discrepancy: Supabase reports a tenant-storage migration version `20261201214138`, while the checked Git branch contains a similarly named migration file `20261201220000_create_tenant_workspace_storage.sql`. Reconcile the migration ledger and repository history before applying any further migration. Do not resolve this by resetting or replaying production migrations.
+
+The production database currently has one business, one membership, one workspace profile, and no workspace records or usage events. This is a read-only snapshot, not a permanent count.
+
 The important implementation gap is that `server/store.ts` still persists workspace data in local JSON files, while the marketing API routes call that store. Admin provider credentials are encrypted in local admin JSON, but the admin API explicitly says they are not yet wired into the live mission model router. Subscription/payment tables exist, but this does not prove checkout, verified webhook processing, or recurring billing is complete.
 
 **Migration discipline:** this branch contains a reviewable migration file. Do not apply it to production until it has been reviewed, tested against a development database, and explicitly approved.
