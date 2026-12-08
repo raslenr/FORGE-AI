@@ -11,7 +11,8 @@
     "dev:client": "vite",
     "dev:server": "tsx watch server/index.ts",
     "start": "tsx server/index.ts",
-    "dev:clean": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-windows.ps1"
+    "dev:clean": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-windows.ps1",
+    "migrate:workspace-json": "tsx scripts/migrate-local-workspaces-to-supabase.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",
