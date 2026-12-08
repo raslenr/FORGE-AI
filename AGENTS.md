@@ -23,3 +23,11 @@ Before changing product behavior, pricing, entitlements, AI usage, provider choi
 - Use small, reviewable changes and run `pnpm run lint` and `pnpm run build`.
 - Do not buy API credits, enable paid provider commitments, deploy, publish, or spend advertising money without explicit owner approval.
 - Do not invent new plan prices, quotas, add-ons or annual discounts. Update the master plan and obtain owner approval before changing any commercial terms.
+
+## Supabase source-of-truth requirements
+- Customer workspace profiles and records must use Supabase PostgREST with the verified customer's access token; let RLS enforce membership. Do not add local JSON persistence for customer data.
+- Production must fail closed if Supabase URL/keys are missing; local JSON is development-only.
+- Generated files belong in the private `workspace-assets` bucket under `<business UUID>/<asset UUID>`; return workspace-authorized API URLs or short-lived signed URLs, never public bucket URLs.
+- AI work must be reserved and claimed idempotently through the server-only Supabase RPCs. A successful output consumes quota; failed work releases it. Do not record unknown provider cost as zero or as measured cost.
+- Platform admin settings live in server-only `platform_settings`; subscription plans are read from `subscription_plans`. Only activation may be changed in the admin UI; approved prices and quotas are locked.
+- Use `pnpm run test:supabase` with a dedicated test account/workspace to verify membership, RLS CRUD, optional cross-tenant isolation and the plan catalogue. Use `pnpm run migrate:workspace-json` only after backing up local `data`; it must never delete source files or overwrite non-empty remote profile data.
