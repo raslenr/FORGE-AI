@@ -64,7 +64,9 @@ async function rewriteLegacyAssets(value:unknown,businessId:string):Promise<unkn
     return output;
   }
 
-  const id=typeof source.id==="string"&&uuidPattern.test(source.id)?source.id:randomUUID();
+  let id=typeof source.id==="string"&&uuidPattern.test(source.id)?source.id:randomUUID();
+  const existingAsset=await request(`/rest/v1/generated_assets?select=id,business_id&id=eq.${id}&limit=1`);
+  if(Array.isArray(existingAsset)&&existingAsset[0]&&existingAsset[0].business_id!==businessId)id=randomUUID();
   const storagePath=`${businessId}/${id}${extension}`;
   const objectUrl=`${supabaseUrl}/storage/v1/object/workspace-assets/${storagePath.split("/").map(encodeURIComponent).join("/")}`;
   const upload=await fetch(objectUrl,{
