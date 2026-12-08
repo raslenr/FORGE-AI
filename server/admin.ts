@@ -21,9 +21,9 @@ const agentDefaults: AgentControl[] = [
 
 const defaults = (): AdminState => ({
   plans: [
-    { id:"basic", name:"Basic", priceTnd:null, billing:"monthly", active:true, limits:{ missions:5, chatMessages:100, imageGenerations:10, socialAccounts:1, scheduledPosts:10 }, features:["AI marketing strategy","Core content creation","Basic brand workspace"] },
-    { id:"pro", name:"Pro", priceTnd:null, billing:"monthly", active:true, limits:{ missions:30, chatMessages:1000, imageGenerations:100, socialAccounts:5, scheduledPosts:100 }, features:["Everything in Basic","All eight AI specialists","Advanced reports","Campaign planning"] },
-    { id:"ultra", name:"Ultra", priceTnd:null, billing:"monthly", active:true, limits:{ missions:150, chatMessages:5000, imageGenerations:500, socialAccounts:20, scheduledPosts:500 }, features:["Everything in Pro","Priority model routing","High-volume creative production","Advanced usage controls"] },
+    { id:"starter", name:"Basic", priceTnd:49, billing:"monthly", active:true, limits:{ missions:20, chatMessages:150, imageGenerations:20, videoSeconds:10, socialAccounts:1, scheduledPosts:8, storageGb:1 }, features:["All eight AI specialists with starter usage","8 monthly content drafts","20 standard image generations","10 economy video seconds","1 brand workspace","1 connected social account","Monthly performance report"] },
+    { id:"growth", name:"Pro", priceTnd:99, billing:"monthly", active:true, limits:{ missions:60, chatMessages:600, imageGenerations:60, videoSeconds:30, socialAccounts:2, scheduledPosts:20, storageGb:5 }, features:["Everything in Basic","20 monthly content drafts","60 standard image generations","30 economy video seconds","2 connected social accounts","Competitor research and campaign planning","Advanced monthly reports"] },
+    { id:"pro", name:"Ultra", priceTnd:199, billing:"monthly", active:true, limits:{ missions:150, chatMessages:1800, imageGenerations:120, videoSeconds:60, socialAccounts:4, scheduledPosts:40, storageGb:20 }, features:["Everything in Pro","40 monthly content drafts","120 standard image generations","60 economy video seconds","4 connected social accounts","Priority queue and advanced analytics","Premium models available as separately priced add-ons"] },
   ],
   providers: [{ id:"default", name:"Current server provider", endpoint:"", model:"auto:fast", enabled:true }],
   agents: agentDefaults,
@@ -154,7 +154,7 @@ router.get("/overview", async (_req,res) => {
 router.get("/plans",async (_req,res)=>res.json({plans:(await loadState()).plans}));
 router.put("/plans",async (req,res)=>{
   const plans=req.body?.plans;
-  if (!Array.isArray(plans)||plans.length!==3||!["basic","pro","ultra"].every(id=>plans.some((p:Plan)=>p?.id===id)))
+  if (!Array.isArray(plans)||plans.length!==3||!["starter","growth","pro"].every(id=>plans.some((p:Plan)=>p?.id===id)))
     return res.status(400).json({error:"Exactly Basic, Pro and Ultra plans are required."});
   for (const p of plans) {
     if (typeof p.name!=="string"||typeof p.active!=="boolean"||(p.priceTnd!==null&&(!Number.isFinite(p.priceTnd)||p.priceTnd<0)))
