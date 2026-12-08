@@ -27,17 +27,6 @@ async function adminDb<T>(endpoint:string,init:RequestInit={}):Promise<T>{
   if(!response.ok)throw new Error(body?.message||body?.details||body?.error||"Supabase admin request failed.");
   return body as T;
 }
-async function countRows(table:string,filter=""){
-  if(!remoteAdminEnabled||!supabaseUrl||!supabaseSecret)return null;
-  const response=await fetch(`${supabaseUrl}/rest/v1/${table}?select=id${filter}`,{
-    method:"HEAD",
-    headers:{apikey:supabaseSecret,Authorization:`Bearer ${supabaseSecret}`,Prefer:"count=exact",Range:"0-0"}
-  });
-  if(!response.ok)throw new Error(`Could not count ${table} in Supabase.`);
-  const range=response.headers.get("content-range")||"*/0";
-  const total=Number(range.split("/")[1]);
-  return Number.isFinite(total)?total:0;
-}
 async function readLocalState():Promise<Partial<AdminState>>{
   try{return JSON.parse(await readFile(statePath,"utf8")) as Partial<AdminState>;}
   catch(error){if((error as NodeJS.ErrnoException).code==="ENOENT")return {};throw error;}
@@ -249,27 +238,20 @@ router.get("/overview", async (_req,res) => {
       updatedAt:new Date().toISOString()
     });
   }
-  const [customers,missions,content,reports,subscriptions,payments]=await Promise.all([
-    countRows("businesses"),
-    countRows("workspace_records","&record_type=eq.missions"),
-    countRows("workspace_records","&record_type=eq.content"),
-    countRows("workspace_records","&record_type=eq.reports"),
-    adminDb<Array<{plan_id:string;billing_interval:string}>>("/rest/v1/subscriptions?select=plan_id,billing_interval&status=eq.active&limit=5000"),
-    adminDb<Array<{amount_tnd:string|number}>>("/rest/v1/payments?select=amount_tnd&status=eq.succeeded&limit=10000")
-  ]);
-  const plans=await readPlanCatalog();
-  const planMap=new Map(plans.map(p=>[p.id,p.priceTnd||0]));
-  const mrrTnd=subscriptions.reduce((sum,item)=>sum+(item.billing_interval==="annual"?(planMap.get(item.plan_id)||0)/12:(planMap.get(item.plan_id)||0)),0);
-  const revenueTnd=payments.reduce((sum,item)=>sum+Number(item.amount_tnd||0),0);
+  const metrics=await adminDb<{
+    customers:number;missions:number;contentAssets:number;reports:number;
+    activeSubscriptions:number;mrrTnd:number;revenueTnd:number;
+  }>("/rest/v1/rpc/admin_metrics",{method:"POST",body:"{}"});
   return res.json({
     platform:{status:"operational",aiConfigured:Boolean(process.env.API_KEY&&process.env.API_BASE_URL),agents:s.agents.filter(a=>a.enabled).length,totalAgents:s.agents.length},
-    workspace:{missions,contentAssets:content,reports},
-    customers:{value:customers,status:"connected"},
-    billing:{mrrTnd,revenueTnd,paidSubscriptions:subscriptions.length,status:"records_connected",note:"MRR is calculated from active Supabase subscriptions and revenue from successful payment records; checkout and payment webhooks are not connected yet."},
+    workspace:{missions:metrics.missions,contentAssets:metrics.contentAssets,reports:metrics.reports},
+    customers:{value:metrics.customers,status:"connected"},
+    billing:{mrrTnd:Number(metrics.mrrTnd),revenueTnd:Number(metrics.revenueTnd),paidSubscriptions:metrics.activeSubscriptions,status:"records_connected",note:"Exact aggregates are read from Supabase. Checkout and payment webhooks are not connected yet."},
     infrastructure:{status:"supabase",note:"Workspace profiles and records use Supabase with membership-based RLS; generated assets use a private workspace bucket."},
     updatedAt:new Date().toISOString()
   });
 });
+
 router.get("/plans",async (_req,res)=>res.json({plans:await readPlanCatalog()}));
 router.put("/plans",async (req,res)=>{
   const incoming=req.body?.plans;
