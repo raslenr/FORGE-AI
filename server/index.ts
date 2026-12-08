@@ -62,7 +62,7 @@ async function askAI(
     if (typeof cached === "string") return cached;
     throw new Error("The previous idempotent AI job completed without a cached response.");
   }
-  if (job && job.status !== "queued") throw new Error(`This AI request already has a job in state: ${job.status}.`);
+  if (job && !job.claimed) throw new Error(`This AI request already has a job in state: ${job.status}.`);
   const jobId = job?.id || null;
   try {
     const response = await ai.chat.completions.create({
