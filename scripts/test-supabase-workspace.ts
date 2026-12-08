@@ -41,7 +41,7 @@ async function main(){
   try{
     const create=await fetch(`${url}/rest/v1/workspace_records`,{
       method:"POST",headers:{...authHeaders,Prefer:"return=representation"},
-      body:JSON.stringify({id,business_id:businessId,record_type:"reports",payload:{id,title:"1click Supabase smoke test",testOnly:true,createdAt:now,updatedAt:now}})
+      body:JSON.stringify({id,business_id:activeBusinessId,record_type:"reports",payload:{id,title:"1click Supabase smoke test",testOnly:true,createdAt:now,updatedAt:now}})
     });
     const created=await parse(create) as Array<{id:string}>;
     if(!Array.isArray(created)||created[0]?.id!==id)throw new Error("Insert did not return the test record.");
@@ -60,7 +60,7 @@ async function main(){
     console.log("PASS workspace record update through RLS");
 
     const otherId=process.env.ONECLICK_TEST_OTHER_WORKSPACE_ID;
-    if(otherId&&uuid.test(otherId)&&otherId!==businessId){
+    if(otherId&&uuid.test(otherId)&&otherId!==activeBusinessId){
       const hidden=await parse(await fetch(`${url}/rest/v1/workspace_records?select=id&business_id=eq.${otherId}&id=eq.${id}`,{headers:authHeaders}));
       if(Array.isArray(hidden)&&hidden.length)throw new Error("Tenant isolation failed: another workspace's row was visible.");
       console.log("PASS cross-workspace row isolation");
