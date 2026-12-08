@@ -96,11 +96,12 @@ async function getProfileRow():Promise<ProfileRow> {
 }
 async function saveProfileRow(value:ProfileRow) {
   const active=currentScope();
-  await rest<unknown>("/rest/v1/workspace_profiles?on_conflict=business_id",{
+  const rows=await rest<Array<{business_id:string}>>("/rest/v1/workspace_profiles?on_conflict=business_id",{
     method:"POST",
-    headers:{"Prefer":"resolution=merge-duplicates,return=minimal"},
+    headers:{"Prefer":"resolution=merge-duplicates,return=representation"},
     body:JSON.stringify({business_id:active.workspaceId,profile:value.profile,brand:value.brand,updated_at:new Date().toISOString()}),
   });
+  if(!Array.isArray(rows)||!rows.length)throw new Error("Workspace profile changes require an owner or admin role.");
 }
 function mapDbRecord(row:DbRecord):RecordWithId {
   return {...row.payload,id:row.id,createdAt:row.payload.createdAt || row.created_at,updatedAt:row.updated_at};
