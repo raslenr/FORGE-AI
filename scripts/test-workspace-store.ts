@@ -1,5 +1,4 @@
 import "dotenv/config";
-import { randomUUID } from "node:crypto";
 import { create, getBrand, getBusiness, getById, getStorageBackend, list, remove, runWithWorkspace, update } from "../server/store";
 
 const url=process.env.SUPABASE_URL?.replace(/\/$/,"");
