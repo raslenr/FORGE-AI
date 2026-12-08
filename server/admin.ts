@@ -265,7 +265,7 @@ router.get("/overview", async (_req,res) => {
     platform:{status:"operational",aiConfigured:Boolean(process.env.API_KEY&&process.env.API_BASE_URL),agents:s.agents.filter(a=>a.enabled).length,totalAgents:s.agents.length},
     workspace:{missions,contentAssets:content,reports},
     customers:{value:customers,status:"connected"},
-    billing:{mrrTnd,revenueTnd,paidSubscriptions:subscriptions.length,status:"connected",note:"MRR is calculated from active subscription plan prices; revenue is summed from successful payment records."},
+    billing:{mrrTnd,revenueTnd,paidSubscriptions:subscriptions.length,status:"records_connected",note:"MRR is calculated from active Supabase subscriptions and revenue from successful payment records; checkout and payment webhooks are not connected yet."},
     infrastructure:{status:"supabase",note:"Workspace profiles and records use Supabase with membership-based RLS; generated assets use a private workspace bucket."},
     updatedAt:new Date().toISOString()
   });
