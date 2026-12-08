@@ -25,7 +25,7 @@ async function uploadToSupabase(id:string,bytes:Buffer,prompt:string,size:string
   const storageResponse=await fetch(`${supabaseUrl}/storage/v1/object/workspace-assets/${storagePath.split("/").map(encodeURIComponent).join("/")}`,{
     method:"POST",
     headers:{apikey:secret,Authorization:`Bearer ${secret}`,"Content-Type":"image/png","x-upsert":"false"},
-    body:bytes
+    body:new Uint8Array(bytes)
   });
   if(!storageResponse.ok){
     const detail=await storageResponse.json().catch(()=>null);
@@ -76,7 +76,11 @@ export async function generateAndSaveCreative(
   size = "1024x1024"
 ): Promise<GeneratedAsset> {
   const job=await reserveAiJob({jobType:"image",provider:"openai-compatible",model:"auto",requestPayload:{category,size}});
-  if(job?.status==="succeeded")return {...(job.resultPayload.asset as GeneratedAsset)};
+  if(job?.status==="succeeded"){
+    const cached=job.resultPayload.asset;
+    if(cached&&typeof cached==="object")return cached as GeneratedAsset;
+    throw new Error("The previous image job completed without a cached asset reference.");
+  }
   if(job&&!job.claimed)throw new Error(`This image request already has a job in state: ${job.status}.`);
   const jobId=job?.id||null;
   try{
