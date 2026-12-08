@@ -8,7 +8,7 @@ const enabled=Boolean(supabaseUrl&&secret);
 type JobType="text"|"research"|"image"|"video"|"voice"|"audio"|"campaign"|"report";
 type QuotaKey="posts"|"video_seconds";
 export type AiJobOptions={jobType:JobType;quotaKey?:QuotaKey;quotaQuantity?:number;idempotencyKey?:string;requestPayload?:Record<string,unknown>;provider?:string;model?:string};
-export type ReservedAiJob={id:string;status:string;resultPayload:Record<string,unknown>};
+export type ReservedAiJob={id:string;status:string;resultPayload:Record<string,unknown>;claimed:boolean};
 export async function reserveAiJob(options:AiJobOptions):Promise<ReservedAiJob|null>{
   const scope=getCurrentWorkspaceScope();
   if(!scope) throw new Error("AI jobs require an authenticated workspace.");
@@ -35,7 +35,15 @@ export async function reserveAiJob(options:AiJobOptions):Promise<ReservedAiJob|n
   });
   const rows=await lookup.json().catch(()=>null);
   if(!lookup.ok||!Array.isArray(rows)||!rows[0]) throw new Error("AI job was reserved but its state could not be read.");
-  return {id:String(rows[0].id),status:String(rows[0].status),resultPayload:rows[0].result_payload||{}};
+  const claim=await fetch(`${supabaseUrl}/rest/v1/rpc/claim_ai_job`,{
+    method:"POST",headers:{apikey:secret!,Authorization:`Bearer ${secret!}`,"Content-Type":"application/json"},
+    body:JSON.stringify({p_job_id:id})
+  });
+  const claimedBody=await claim.json().catch(()=>false);
+  if(!claim.ok) throw new Error("AI job could not be claimed for execution.");
+  const claimed=claimedBody===true || (Array.isArray(claimedBody)&&claimedBody[0]===true);
+  const latest=claimed?{...rows[0],status:"running"}:rows[0];
+  return {id:String(latest.id),status:String(latest.status),resultPayload:latest.result_payload||{},claimed};
 }
 export async function finishAiJob(jobId:string|null,success:boolean,options:{resultPayload?:Record<string,unknown>;outputQuantity?:number;provider?:string;model?:string}={}){
   if(!jobId||!enabled)return;
