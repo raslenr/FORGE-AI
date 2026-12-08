@@ -31,6 +31,68 @@ async function request(endpoint:string,init:RequestInit={}){
   return body;
 }
 
+
+const assetUrlCache=new Map<string,string>();
+async function rewriteLegacyAssets(value:unknown,businessId:string):Promise<unknown>{
+  if(Array.isArray(value))return Promise.all(value.map(item=>rewriteLegacyAssets(item,businessId)));
+  if(!value||typeof value!=="object")return value;
+  const source=value as Record<string,unknown>;
+  const output:Record<string,unknown>={};
+  for(const [key,item] of Object.entries(source))output[key]=await rewriteLegacyAssets(item,businessId);
+  if(typeof source.url!=="string")return output;
+
+  let pathname=source.url;
+  if(/^https?:\/\//i.test(pathname)){
+    try{pathname=new URL(pathname).pathname;}catch{return output;}
+  }
+  const match=pathname.match(/(?:^|\/)generated-assets\/([^/]+)$/);
+  if(!match)return output;
+  let filename:string;
+  try{filename=path.basename(decodeURIComponent(match[1]));}catch{return output;}
+  if(assetUrlCache.has(`${businessId}/${filename}`)){
+    const cachedId=assetUrlCache.get(`${businessId}/${filename}`)!;
+    return {...output,id:cachedId,url:`/api/assets/${cachedId}`};
+  }
+
+  const extension=path.extname(filename).toLowerCase();
+  const mime=extension===".png"?"image/png":extension===".jpg"||extension===".jpeg"?"image/jpeg":extension===".webp"?"image/webp":null;
+  if(!mime){console.warn(`Skipping unsupported legacy asset type: ${filename}`);return output;}
+  const localPath=path.resolve("generated-assets",filename);
+  let bytes:Buffer;
+  try{bytes=await readFile(localPath);}catch{
+    console.warn(`Legacy asset file missing; reference left unchanged: ${localPath}`);
+    return output;
+  }
+
+  const id=typeof source.id==="string"&&uuidPattern.test(source.id)?source.id:randomUUID();
+  const storagePath=`${businessId}/${id}${extension}`;
+  const objectUrl=`${supabaseUrl}/storage/v1/object/workspace-assets/${storagePath.split("/").map(encodeURIComponent).join("/")}`;
+  const upload=await fetch(objectUrl,{
+    method:"POST",
+    headers:{apikey:secret!,Authorization:`Bearer ${secret!}`,"Content-Type":mime,"x-upsert":"true"},
+    body:new Uint8Array(bytes)
+  });
+  if(!upload.ok){
+    const detail=await upload.json().catch(()=>null);
+    throw new Error(`Could not import legacy asset ${filename}: ${detail?.message||detail?.error||upload.statusText}`);
+  }
+  const metadata=await request("/rest/v1/generated_assets?on_conflict=id",{
+    method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},
+    body:JSON.stringify({
+      id,business_id:businessId,asset_type:"image",storage_bucket:"workspace-assets",
+      storage_path:storagePath,mime_type:mime,file_size_bytes:bytes.length,
+      prompt:typeof source.prompt==="string"?source.prompt:null,
+      provider:null,model:null,
+      metadata:{legacyImported:true,originalFilename:filename,category:source.category||null,size:source.size||null}
+    })
+  }).catch(async error=>{
+    await fetch(objectUrl,{method:"DELETE",headers:{apikey:secret!,Authorization:`Bearer ${secret!}`}}).catch(()=>undefined);
+    throw error;
+  });
+  void metadata;
+  assetUrlCache.set(`${businessId}/${filename}`,id);
+  return {...output,id,url:`/api/assets/${id}`};
+}
 async function main(){
   let workspaceFolders:string[];
   try{workspaceFolders=await readdir(root);}catch(error){
@@ -68,7 +130,7 @@ async function main(){
       for(const item of items){
         const id=typeof item.id==="string"&&uuidPattern.test(item.id)?item.id:randomUUID();
         const now=new Date().toISOString();
-        const payload={...item,id,createdAt:String(item.createdAt||now),updatedAt:now};
+        const payload=await rewriteLegacyAssets({...item,id,createdAt:String(item.createdAt||now),updatedAt:now},folder) as Record<string,unknown>;
         await request("/rest/v1/workspace_records?on_conflict=id",{
           method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=minimal"},
           body:JSON.stringify({id,business_id:folder,record_type:type,payload,updated_at:now})
