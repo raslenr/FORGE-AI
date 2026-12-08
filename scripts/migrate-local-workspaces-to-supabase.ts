@@ -51,11 +51,18 @@ async function main(){
       console.warn(`Skipping ${folder}: no matching existing Supabase business. No business or membership will be created by this script.`);
       skipped++;continue;
     }
-    await request("/rest/v1/workspace_profiles?on_conflict=business_id",{
-      method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},
-      body:JSON.stringify({business_id:folder,profile:data.business||{},brand:data.brand||{},updated_at:new Date().toISOString()})
-    });
-    migratedProfiles++;
+    const existingProfiles=await request(`/rest/v1/workspace_profiles?select=profile,brand&business_id=eq.${folder}&limit=1`);
+    const existing=Array.isArray(existingProfiles)?existingProfiles[0]:null;
+    const isEmpty=(value:unknown)=>!value||typeof value!=="object"||Object.keys(value as Record<string,unknown>).length===0;
+    if(!existing||((isEmpty(existing.profile))&&(isEmpty(existing.brand)))){
+      await request("/rest/v1/workspace_profiles?on_conflict=business_id",{
+        method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},
+        body:JSON.stringify({business_id:folder,profile:data.business||{},brand:data.brand||{},updated_at:new Date().toISOString()})
+      });
+      migratedProfiles++;
+    }else{
+      console.warn(`Preserving non-empty Supabase profile for ${folder}; profile/brand import skipped to avoid overwriting newer data.`);
+    }
     for(const type of collections){
       const items=Array.isArray(data[type])?data[type]!: [];
       for(const item of items){
@@ -63,7 +70,7 @@ async function main(){
         const now=new Date().toISOString();
         const payload={...item,id,createdAt:String(item.createdAt||now),updatedAt:now};
         await request("/rest/v1/workspace_records?on_conflict=id",{
-          method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},
+          method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=minimal"},
           body:JSON.stringify({id,business_id:folder,record_type:type,payload,updated_at:now})
         });
         migratedRecords++;
