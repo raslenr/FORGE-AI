@@ -8,11 +8,12 @@ const enabled=Boolean(supabaseUrl&&secret);
 type JobType="text"|"research"|"image"|"video"|"voice"|"audio"|"campaign"|"report";
 type QuotaKey="posts"|"video_seconds";
 export type AiJobOptions={jobType:JobType;quotaKey?:QuotaKey;quotaQuantity?:number;idempotencyKey?:string;requestPayload?:Record<string,unknown>;provider?:string;model?:string};
-export async function reserveAiJob(options:AiJobOptions):Promise<string|null>{
+export type ReservedAiJob={id:string;status:string;resultPayload:Record<string,unknown>};
+export async function reserveAiJob(options:AiJobOptions):Promise<ReservedAiJob|null>{
   const scope=getCurrentWorkspaceScope();
   if(!scope) throw new Error("AI jobs require an authenticated workspace.");
   if(!enabled){
-    if(process.env.NODE_ENV==="production") throw new Error("Supabase AI job accounting is not configured.");
+    if(process.env.NODE_ENV==="production" || supabaseUrl) throw new Error("Supabase AI job accounting is not configured. Set SUPABASE_SECRET_KEY on the server.");
     return null;
   }
   const response=await fetch(`${supabaseUrl}/rest/v1/rpc/reserve_ai_job`,{
@@ -28,7 +29,13 @@ export async function reserveAiJob(options:AiJobOptions):Promise<string|null>{
   });
   const body=await response.json().catch(()=>null);
   if(!response.ok) throw new Error(body?.message||body?.details||body?.hint||body?.error||"Could not reserve AI job or plan quota.");
-  return typeof body==="string"?body:Array.isArray(body)?String(body[0]):String(body);
+  const id=typeof body==="string"?body:Array.isArray(body)?String(body[0]):String(body);
+  const lookup=await fetch(`${supabaseUrl}/rest/v1/ai_jobs?id=eq.${encodeURIComponent(id)}&select=id,status,result_payload&limit=1`,{
+    headers:{apikey:secret!,Authorization:`Bearer ${secret!}`}
+  });
+  const rows=await lookup.json().catch(()=>null);
+  if(!lookup.ok||!Array.isArray(rows)||!rows[0]) throw new Error("AI job was reserved but its state could not be read.");
+  return {id:String(rows[0].id),status:String(rows[0].status),resultPayload:rows[0].result_payload||{}};
 }
 export async function finishAiJob(jobId:string|null,success:boolean,options:{resultPayload?:Record<string,unknown>;outputQuantity?:number;provider?:string;model?:string}={}){
   if(!jobId||!enabled)return;
