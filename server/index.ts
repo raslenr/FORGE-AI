@@ -4,7 +4,7 @@ import cors from "cors";
 import OpenAI from "openai";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { generateAndSaveCreative, type GeneratedAsset } from "./creative";
+import { generateAndSaveCreative, getSignedGeneratedAssetUrl, type GeneratedAsset } from "./creative";
 import * as store from "./store";
 import { reserveAiJob, finishAiJob } from "./ai-jobs";
 import adminRouter from "./admin";
@@ -24,6 +24,15 @@ app.use("/api", (req, res, next) => {
 });
 
 app.use("/generated-assets", express.static(path.resolve("generated-assets")));
+app.get("/api/assets/:id", async (req, res) => {
+  try {
+    const url = await getSignedGeneratedAssetUrl(req.params.id);
+    if (!url) return res.status(404).json({ error: "Asset not found in this workspace." });
+    return res.redirect(302, url);
+  } catch (error) {
+    return res.status(502).json({ error: error instanceof Error ? error.message : "Asset URL could not be created." });
+  }
+});
 
 const apiKey = process.env.API_KEY;
 const baseURL = process.env.API_BASE_URL;
@@ -39,7 +48,7 @@ async function askAI(
   options: { quotaKey?: "posts" | "video_seconds"; quotaQuantity?: number; idempotencyKey?: string } = {},
 ): Promise<string> {
   if (!ai) throw new Error("AI is not configured. Check the server .env file.");
-  const jobId = await reserveAiJob({
+  const job = await reserveAiJob({
     jobType: "text",
     quotaKey: options.quotaKey,
     quotaQuantity: options.quotaQuantity,
@@ -48,6 +57,13 @@ async function askAI(
     model,
     requestPayload: { task: options.quotaKey === "posts" ? "content-draft" : "agent-or-text" },
   });
+  if (job?.status === "succeeded") {
+    const cached = job.resultPayload.content;
+    if (typeof cached === "string") return cached;
+    throw new Error("The previous idempotent AI job completed without a cached response.");
+  }
+  if (job && job.status !== "queued") throw new Error(`This AI request already has a job in state: ${job.status}.`);
+  const jobId = job?.id || null;
   try {
     const response = await ai.chat.completions.create({
       model,
@@ -58,7 +74,7 @@ async function askAI(
       ],
     });
     const output = response.choices[0]?.message?.content?.trim() || "No response was returned.";
-    await finishAiJob(jobId, true, { outputQuantity: options.quotaKey === "posts" ? (options.quotaQuantity || 1) : 0, resultPayload: { outputCharacters: output.length }, model });
+    await finishAiJob(jobId, true, { outputQuantity: options.quotaKey === "posts" ? (options.quotaQuantity || 1) : 0, resultPayload: { content: output, outputCharacters: output.length }, model });
     return output;
   } catch (error) {
     await finishAiJob(jobId, false, { model }).catch((settlementError) => console.error("AI job failure settlement failed:", settlementError));
