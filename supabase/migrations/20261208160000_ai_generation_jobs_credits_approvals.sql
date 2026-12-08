@@ -147,6 +147,7 @@ begin
       where a.id = new.approval_request_id;
 
     if approval_status is distinct from 'approved'
+       or approval_action is null
        or approval_action not in ('publish','schedule','campaign_launch')
        or approval_business_id is distinct from new.business_id then
       raise exception 'Publishing requires an approved matching customer approval request'
@@ -195,3 +196,49 @@ comment on table public.credit_transactions is 'Idempotent credit ledger; balanc
 comment on table public.generated_assets is 'Private workspace asset metadata; file access must verify workspace membership.';
 comment on table public.approval_requests is 'Customer approval decisions for publishing, spending and premium actions.';
 comment on table public.publishing_jobs is 'Publishing queue guarded by an approved matching approval request.';
+
+
+-- Reprice the existing catalog without changing identifiers or subscription references.
+-- Mapping: starter -> Basic, growth -> Pro, pro -> Ultra.
+-- Annual billing is priced at ten monthly payments (two months free).
+update public.subscription_plans
+set name = 'Basic',
+    monthly_price_tnd = 49,
+    annual_price_tnd = 490,
+    entitlements = jsonb_build_object(
+      'tier','basic','workspaces',1,'ai_missions_monthly',20,
+      'chat_messages_monthly',150,'image_generations_monthly',20,
+      'video_seconds_monthly',10,'content_drafts_monthly',8,
+      'social_accounts',1,'storage_gb',1,'all_eight_agents',true,
+      'included_video_tier','economy','premium_video_requires_confirmation',true
+    ),
+    active = true
+where id = 'starter';
+
+update public.subscription_plans
+set name = 'Pro',
+    monthly_price_tnd = 99,
+    annual_price_tnd = 990,
+    entitlements = jsonb_build_object(
+      'tier','pro','workspaces',1,'ai_missions_monthly',60,
+      'chat_messages_monthly',600,'image_generations_monthly',60,
+      'video_seconds_monthly',30,'content_drafts_monthly',20,
+      'social_accounts',2,'storage_gb',5,'all_eight_agents',true,
+      'included_video_tier','economy','premium_video_requires_confirmation',true
+    ),
+    active = true
+where id = 'growth';
+
+update public.subscription_plans
+set name = 'Ultra',
+    monthly_price_tnd = 199,
+    annual_price_tnd = 1990,
+    entitlements = jsonb_build_object(
+      'tier','ultra','workspaces',1,'ai_missions_monthly',150,
+      'chat_messages_monthly',1800,'image_generations_monthly',120,
+      'video_seconds_monthly',60,'content_drafts_monthly',40,
+      'social_accounts',4,'storage_gb',20,'all_eight_agents',true,
+      'included_video_tier','economy','premium_video_requires_confirmation',true
+    ),
+    active = true
+where id = 'pro';
