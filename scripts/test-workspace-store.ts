@@ -7,7 +7,7 @@ const secret=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_
 const email=process.env.ONECLICK_TEST_EMAIL;
 const password=process.env.ONECLICK_TEST_PASSWORD;
 const workspaceId=process.env.ONECLICK_TEST_WORKSPACE_ID;
-if(!url||!anon||!email||!password||!workspaceId)throw new Error("Set SUPABASE_URL, SUPABASE_ANON_KEY, ONECLICK_TEST_EMAIL, ONECLICK_TEST_PASSWORD and ONECLICK_TEST_WORKSPACE_ID in .env.");
+if(!url||!anon||!email||!password)throw new Error("Set SUPABASE_URL, SUPABASE_ANON_KEY, ONECLICK_TEST_EMAIL and ONECLICK_TEST_PASSWORD in .env.");
 async function main(){
   const login=await fetch(`${url}/auth/v1/token?grant_type=password`,{
     method:"POST",headers:{apikey:anon,"Content-Type":"application/json"},body:JSON.stringify({email,password})
@@ -15,9 +15,16 @@ async function main(){
   const session=await login.json().catch(()=>null);
   if(!login.ok||!session?.access_token||!session?.user?.id)throw new Error("Supabase test-account login failed.");
   if(getStorageBackend()!=="supabase")throw new Error("The workspace store is not using Supabase. Check SUPABASE_URL and SUPABASE_ANON_KEY.");
+  const membershipResponse=await fetch(`${url}/rest/v1/business_memberships?select=business_id&user_id=eq.${session.user.id}&limit=20`,{
+    headers:{apikey:anon,Authorization:`Bearer ${session.access_token}`}
+  });
+  const memberships=await membershipResponse.json().catch(()=>null) as Array<{business_id:string}>|null;
+  const selected=workspaceId?memberships?.find(item=>item.business_id===workspaceId):memberships?.[0];
+  if(!membershipResponse.ok||!selected)throw new Error("The test account has no membership in the selected workspace.");
+  const activeWorkspaceId=selected.business_id;
   let createdId:string|undefined;
   try{
-    await runWithWorkspace(workspaceId,session.user.id,session.access_token,async()=>{
+    await runWithWorkspace(activeWorkspaceId,session.user.id,session.access_token,async()=>{
       const [business,brand]=await Promise.all([getBusiness(),getBrand()]);
       if(!business||typeof business!=="object"||!brand||typeof brand!=="object")throw new Error("Workspace profile/brand read failed.");
       console.log("PASS store adapter profile and brand reads");
@@ -46,7 +53,7 @@ async function main(){
     });
   }finally{
     if(createdId&&secret){
-      await fetch(`${url}/rest/v1/workspace_records?business_id=eq.${workspaceId}&id=eq.${createdId}`,{
+      await fetch(`${url}/rest/v1/workspace_records?business_id=eq.${activeWorkspaceId}&id=eq.${createdId}`,{
         method:"DELETE",headers:{apikey:secret,Authorization:`Bearer ${secret}`}
       }).catch(()=>undefined);
     }
