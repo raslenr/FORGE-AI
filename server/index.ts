@@ -23,7 +23,9 @@ app.use("/api", (req, res, next) => {
   return requireWorkspace(req, res, next);
 });
 
-app.use("/generated-assets", express.static(path.resolve("generated-assets")));
+if (process.env.NODE_ENV !== "production") {
+  app.use("/generated-assets", express.static(path.resolve("generated-assets")));
+}
 app.get("/api/assets/:id", async (req, res) => {
   try {
     const url = await getSignedGeneratedAssetUrl(req.params.id);
