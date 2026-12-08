@@ -272,4 +272,3 @@ using (
 
 comment on column public.ai_jobs.quota_key is 'Plan quota key reserved atomically; failed jobs do not consume successful-output quota.';
 comment on column public.ai_jobs.output_quantity is 'Successful output quantity charged to the plan quota only after completion.';
-comment on bucket storage.buckets is 'Private workspace-scoped storage for 1click generated assets.';
