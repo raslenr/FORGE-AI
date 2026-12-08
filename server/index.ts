@@ -4,8 +4,9 @@ import cors from "cors";
 import OpenAI from "openai";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { generateAndSaveCreative, type GeneratedAsset } from "./creative";
+import { generateAndSaveCreative, getSignedGeneratedAssetUrl, type GeneratedAsset } from "./creative";
 import * as store from "./store";
+import { reserveAiJob, finishAiJob } from "./ai-jobs";
 import adminRouter from "./admin";
 import accountRouter, { requireWorkspace } from "./auth";
 
@@ -22,7 +23,18 @@ app.use("/api", (req, res, next) => {
   return requireWorkspace(req, res, next);
 });
 
-app.use("/generated-assets", express.static(path.resolve("generated-assets")));
+if (process.env.NODE_ENV !== "production") {
+  app.use("/generated-assets", express.static(path.resolve("generated-assets")));
+}
+app.get("/api/assets/:id", async (req, res) => {
+  try {
+    const url = await getSignedGeneratedAssetUrl(req.params.id);
+    if (!url) return res.status(404).json({ error: "Asset not found in this workspace." });
+    return res.redirect(302, url);
+  } catch (error) {
+    return res.status(502).json({ error: error instanceof Error ? error.message : "Asset URL could not be created." });
+  }
+});
 
 const apiKey = process.env.API_KEY;
 const baseURL = process.env.API_BASE_URL;
@@ -32,17 +44,44 @@ const ai = apiKey && baseURL
   ? new OpenAI({ apiKey, baseURL, timeout: 120000, maxRetries: 1 })
   : null;
 
-async function askAI(system: string, user: string): Promise<string> {
+async function askAI(
+  system: string,
+  user: string,
+  options: { quotaKey?: "posts" | "video_seconds"; quotaQuantity?: number; idempotencyKey?: string } = {},
+): Promise<string> {
   if (!ai) throw new Error("AI is not configured. Check the server .env file.");
-  const response = await ai.chat.completions.create({
+  const job = await reserveAiJob({
+    jobType: "text",
+    quotaKey: options.quotaKey,
+    quotaQuantity: options.quotaQuantity,
+    idempotencyKey: options.idempotencyKey,
+    provider: "openai-compatible",
     model,
-    temperature: 0.7,
-    messages: [
-      { role: "system", content: system },
-      { role: "user", content: user },
-    ],
+    requestPayload: { task: options.quotaKey === "posts" ? "content-draft" : "agent-or-text" },
   });
-  return response.choices[0]?.message?.content?.trim() || "No response was returned.";
+  if (job?.status === "succeeded") {
+    const cached = job.resultPayload.content;
+    if (typeof cached === "string") return cached;
+    throw new Error("The previous idempotent AI job completed without a cached response.");
+  }
+  if (job && !job.claimed) throw new Error(`This AI request already has a job in state: ${job.status}.`);
+  const jobId = job?.id || null;
+  try {
+    const response = await ai.chat.completions.create({
+      model,
+      temperature: 0.7,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    });
+    const output = response.choices[0]?.message?.content?.trim() || "No response was returned.";
+    await finishAiJob(jobId, true, { outputQuantity: options.quotaKey === "posts" ? (options.quotaQuantity || 1) : 0, resultPayload: { content: output, outputCharacters: output.length }, model });
+    return output;
+  } catch (error) {
+    await finishAiJob(jobId, false, { model }).catch((settlementError) => console.error("AI job failure settlement failed:", settlementError));
+    throw error;
+  }
 }
 
 app.get("/api/health", (_req, res) => {
@@ -52,6 +91,8 @@ app.get("/api/health", (_req, res) => {
     aiConfigured: Boolean(ai),
     model,
     agents: 8,
+    storageBackend: store.getStorageBackend(),
+    aiJobAccounting: Boolean(process.env.SUPABASE_URL && (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY)),
   });
 });
 
@@ -152,7 +193,7 @@ const business = await store.getBusiness();
 const system = `You are FORGE AI's content specialist. Create high-quality, actionable ${body.contentType || "marketing"} content. Use the supplied brand context and never invent products, prices, customers or performance claims. Respond in ${body.language || "English"}.`;
 const user = `BUSINESS: ${JSON.stringify(business)}\nBRAND: ${JSON.stringify(brand)}\nPLATFORM: ${body.platform || "General"}\nTONE: ${body.tone || "Professional"}\nAUDIENCE: ${body.audience || "Not specified"}\nOBJECTIVE: ${body.objective || "Not specified"}\nLENGTH: ${body.length || "Medium"}\nBRIEF: ${prompt}`;
 try {
-  const content = await askAI(system, user);
+  const content = await askAI(system, user, { quotaKey: "posts", quotaQuantity: 1, idempotencyKey: req.header("idempotency-key") || randomUUID() });
   return res.json({ success: true, content });
 } catch (error) {
   return res.status(502).json({ error: error instanceof Error ? error.message : "Content generation failed." });

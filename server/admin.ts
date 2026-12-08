@@ -2,16 +2,36 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { createHmac, randomBytes, timingSafeEqual, createCipheriv, createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import * as store from "./store";
 
-type Plan = { id: string; name: string; priceTnd: number | null; billing: "monthly" | "annual"; active: boolean; limits: Record<string, number>; features: string[] };
+
+type Plan = { id: string; name: string; priceTnd: number | null; billing: "monthly" | "annual"; active: boolean; limits: Record<string, number>; costTargetTnd: number; features: string[] };
 type Provider = { id: string; name: string; endpoint: string; model: string; enabled: boolean; encryptedKey?: string; keyLast4?: string };
 type AgentControl = { id: string; name: string; enabled: boolean; providerId: string; model: string; dailyBudgetTnd: number | null };
-type AdminState = { plans: Plan[]; providers: Provider[]; agents: AgentControl[]; audit: Array<{ id: string; action: string; detail: string; at: string }> };
+type AdminState = { planCatalogVersion?: number; plans: Plan[]; providers: Provider[]; agents: AgentControl[]; audit: Array<{ id: string; action: string; detail: string; at: string }> };
 
 const router = Router();
 const statePath = path.resolve("data", "admin-control.json");
 const loginAttempts = new Map<string, { count: number; lockedUntil: number }>();
+const supabaseUrl=process.env.SUPABASE_URL?.replace(/\/$/,"");
+const supabaseSecret=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;
+const remoteAdminEnabled=Boolean(supabaseUrl&&supabaseSecret);
+
+async function adminDb<T>(endpoint:string,init:RequestInit={}):Promise<T>{
+  if(!remoteAdminEnabled||!supabaseUrl||!supabaseSecret)throw new Error("Supabase server credentials are required for platform administration.");
+  const headers=new Headers(init.headers);
+  headers.set("apikey",supabaseSecret);
+  headers.set("Authorization",`Bearer ${supabaseSecret}`);
+  headers.set("Content-Type","application/json");
+  const response=await fetch(`${supabaseUrl}${endpoint}`,{...init,headers});
+  const body=await response.json().catch(()=>null);
+  if(!response.ok)throw new Error(body?.message||body?.details||body?.error||"Supabase admin request failed.");
+  return body as T;
+}
+async function readLocalState():Promise<Partial<AdminState>>{
+  try{return JSON.parse(await readFile(statePath,"utf8")) as Partial<AdminState>;}
+  catch(error){if((error as NodeJS.ErrnoException).code==="ENOENT")return {};throw error;}
+}
+
 const agentDefaults: AgentControl[] = [
   ["cmo","Chief Marketing Officer"],["market-intelligence","Market Intelligence Specialist"],
   ["brand-strategist","Brand Strategist"],["social-media","Social Media Director"],
@@ -21,9 +41,9 @@ const agentDefaults: AgentControl[] = [
 
 const defaults = (): AdminState => ({
   plans: [
-    { id:"basic", name:"Basic", priceTnd:null, billing:"monthly", active:true, limits:{ missions:5, chatMessages:100, imageGenerations:10, socialAccounts:1, scheduledPosts:10 }, features:["AI marketing strategy","Core content creation","Basic brand workspace"] },
-    { id:"pro", name:"Pro", priceTnd:null, billing:"monthly", active:true, limits:{ missions:30, chatMessages:1000, imageGenerations:100, socialAccounts:5, scheduledPosts:100 }, features:["Everything in Basic","All eight AI specialists","Advanced reports","Campaign planning"] },
-    { id:"ultra", name:"Ultra", priceTnd:null, billing:"monthly", active:true, limits:{ missions:150, chatMessages:5000, imageGenerations:500, socialAccounts:20, scheduledPosts:500 }, features:["Everything in Pro","Priority model routing","High-volume creative production","Advanced usage controls"] },
+    { id:"starter", name:"Basic", priceTnd:249, billing:"monthly", active:true, costTargetTnd:35, limits:{ workspaces:1, socialChannels:1, posts:12, videoSeconds:10 }, features:["1 business workspace","1 social channel","12 posts per month","10 successful AI-generated video seconds","Captions, hashtags and images","Monthly content calendar and basic report","All eight AI agents with Basic limits"] },
+    { id:"growth", name:"Pro", priceTnd:499, billing:"monthly", active:true, costTargetTnd:70, limits:{ workspaces:1, socialChannels:2, posts:20, videoSeconds:24 }, features:["1 business workspace","2 social channels","20 posts per month","24 successful AI-generated video seconds","Competitor research","Brand consistency and campaign planning","Detailed monthly report","All eight AI agents with Pro limits"] },
+    { id:"pro", name:"Ultra", priceTnd:899, billing:"monthly", active:true, costTargetTnd:140, limits:{ workspaces:1, socialChannels:3, posts:30, videoSeconds:48 }, features:["1 business workspace","3 social channels","30 posts per month","48 successful AI-generated video seconds","SEO and content planning","Advanced analytics and campaign drafts","Priority generation","All eight AI agents with Ultra limits"] },
   ],
   providers: [{ id:"default", name:"Current server provider", endpoint:"", model:"auto:fast", enabled:true }],
   agents: agentDefaults,
@@ -34,25 +54,92 @@ let state: AdminState | null = null;
 let writeQueue: Promise<void> = Promise.resolve();
 async function loadState(): Promise<AdminState> {
   if (state) return state;
-  await mkdir(path.dirname(statePath), { recursive:true });
-  try { state = { ...defaults(), ...(JSON.parse(await readFile(statePath,"utf8")) as Partial<AdminState>) }; }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    state = defaults(); await saveState();
+  const base=defaults();
+  if(remoteAdminEnabled){
+    const rows=await adminDb<Array<{value:Partial<AdminState>}>>("/rest/v1/platform_settings?select=value&id=eq.admin-control&limit=1");
+    if(rows[0]?.value){
+      const saved=rows[0].value;
+      state={
+        ...base,
+        providers:Array.isArray(saved.providers)?saved.providers:base.providers,
+        agents:Array.isArray(saved.agents)?saved.agents:base.agents,
+        audit:Array.isArray(saved.audit)?saved.audit:[],
+        plans:base.plans,
+        planCatalogVersion:2
+      };
+    }else{
+      const saved=await readLocalState();
+      state={
+        ...base,
+        providers:Array.isArray(saved.providers)?saved.providers:base.providers,
+        agents:Array.isArray(saved.agents)?saved.agents:base.agents,
+        audit:Array.isArray(saved.audit)?saved.audit:[],
+        plans:base.plans,
+        planCatalogVersion:2
+      };
+      await saveState();
+    }
+    return state;
   }
+  if(supabaseUrl||process.env.NODE_ENV==="production")throw new Error("Supabase platform settings are not configured. Set SUPABASE_SECRET_KEY on the server.");
+  const saved=await readLocalState();
+  state={
+    ...base,
+    providers:Array.isArray(saved.providers)?saved.providers:base.providers,
+    agents:Array.isArray(saved.agents)?saved.agents:base.agents,
+    audit:Array.isArray(saved.audit)?saved.audit:[],
+    plans:base.plans,
+    planCatalogVersion:2
+  };
+  await saveState();
   return state;
 }
 async function saveState() {
-  const snapshot = JSON.stringify(state, null, 2);
-  const task = writeQueue.then(async () => {
-    await mkdir(path.dirname(statePath), { recursive:true });
-    const temp = statePath + "." + randomBytes(6).toString("hex") + ".tmp";
-    await writeFile(temp, snapshot, "utf8");
-    await rename(temp, statePath);
+  if(!state)return;
+  if(remoteAdminEnabled){
+    await adminDb<unknown>("/rest/v1/platform_settings?on_conflict=id",{
+      method:"POST",
+      headers:{Prefer:"resolution=merge-duplicates,return=minimal"},
+      body:JSON.stringify({id:"admin-control",value:{providers:state.providers,agents:state.agents,audit:state.audit},updated_at:new Date().toISOString()})
+    });
+    return;
+  }
+  if(supabaseUrl||process.env.NODE_ENV==="production")throw new Error("Refusing to store platform settings in local JSON while Supabase is configured or in production.");
+  const snapshot=JSON.stringify(state,null,2);
+  const task=writeQueue.then(async()=>{
+    await mkdir(path.dirname(statePath),{recursive:true});
+    const temp=statePath+"."+randomBytes(6).toString("hex")+".tmp";
+    await writeFile(temp,snapshot,"utf8");
+    await rename(temp,statePath);
   });
-  writeQueue = task.catch(() => undefined);
+  writeQueue=task.catch(()=>undefined);
   await task;
 }
+async function readPlanCatalog():Promise<Plan[]>{
+  if(!remoteAdminEnabled)return (await loadState()).plans;
+  const rows=await adminDb<Array<{id:string;name:string;monthly_price_tnd:string|number;active:boolean;entitlements:Record<string,unknown>}>>(
+    "/rest/v1/subscription_plans?select=id,name,monthly_price_tnd,active,entitlements&order=id"
+  );
+  const base=defaults().plans;
+  if(rows.length!==3||!base.every(p=>rows.some(row=>row.id===p.id)))throw new Error("Supabase plan catalogue must contain the three approved 1click plan IDs.");
+  return base.map(fallback=>{
+    const row=rows.find(item=>item.id===fallback.id)!;
+    return {
+      ...fallback,
+      name:row.name,
+      priceTnd:Number(row.monthly_price_tnd),
+      active:row.active,
+      costTargetTnd:Number(row.entitlements.monthly_direct_cost_target_tnd),
+      limits:{
+        workspaces:Number(row.entitlements.workspaces),
+        socialChannels:Number(row.entitlements.social_channels),
+        posts:Number(row.entitlements.posts_monthly),
+        videoSeconds:Number(row.entitlements.video_seconds_monthly)
+      }
+    };
+  });
+}
+
 function sessionSecret() {
   const value = process.env.ADMIN_SESSION_SECRET || "";
   if (value.length < 32) throw new Error("ADMIN_SESSION_SECRET must contain at least 32 characters.");
@@ -141,29 +228,58 @@ router.get("/auth/me",(req,res) => {
 router.use(requireAdmin);
 router.get("/overview", async (_req,res) => {
   const s=await loadState();
-  const [missions,content,reports]=await Promise.all([store.list("missions"),store.list("content"),store.list("reports")]);
-  res.json({
-    platform:{ status:"operational", aiConfigured:Boolean(process.env.API_KEY&&process.env.API_BASE_URL), agents:s.agents.filter(a=>a.enabled).length, totalAgents:s.agents.length },
-    workspace:{ missions:missions.length, contentAssets:content.length, reports:reports.length },
-    customers:{ value:null, status:"not_connected", note:"Multi-tenant customer identity is not implemented yet." },
-    billing:{ mrrTnd:null, revenueTnd:null, paidSubscriptions:null, status:"not_connected", note:"No payment provider or subscription ledger is connected. No revenue is fabricated." },
-    infrastructure:{ status:"prototype_storage", note:"Workspace records are isolated by authenticated business ID in local JSON prototype storage; use shared durable storage before production scaling." },
+  if(!remoteAdminEnabled){
+    return res.json({
+      platform:{status:"development",aiConfigured:Boolean(process.env.API_KEY&&process.env.API_BASE_URL),agents:s.agents.filter(a=>a.enabled).length,totalAgents:s.agents.length},
+      workspace:{missions:0,contentAssets:0,reports:0},
+      customers:{value:null,status:"not_connected",note:"Configure Supabase to read live customer counts."},
+      billing:{mrrTnd:null,revenueTnd:null,paidSubscriptions:null,status:"not_connected",note:"Live billing metrics require the Supabase connection."},
+      infrastructure:{status:"local-development",note:"Local JSON is development-only; production uses Supabase workspace storage."},
+      updatedAt:new Date().toISOString()
+    });
+  }
+  const metrics=await adminDb<{
+    customers:number;missions:number;contentAssets:number;reports:number;
+    activeSubscriptions:number;mrrTnd:number;revenueTnd:number;
+  }>("/rest/v1/rpc/admin_metrics",{method:"POST",body:"{}"});
+  return res.json({
+    platform:{status:"operational",aiConfigured:Boolean(process.env.API_KEY&&process.env.API_BASE_URL),agents:s.agents.filter(a=>a.enabled).length,totalAgents:s.agents.length},
+    workspace:{missions:metrics.missions,contentAssets:metrics.contentAssets,reports:metrics.reports},
+    customers:{value:metrics.customers,status:"connected"},
+    billing:{mrrTnd:Number(metrics.mrrTnd),revenueTnd:Number(metrics.revenueTnd),paidSubscriptions:metrics.activeSubscriptions,status:"records_connected",note:"Exact aggregates are read from Supabase. Checkout and payment webhooks are not connected yet."},
+    infrastructure:{status:"supabase",note:"Workspace profiles and records use Supabase with membership-based RLS; generated assets use a private workspace bucket."},
     updatedAt:new Date().toISOString()
   });
 });
-router.get("/plans",async (_req,res)=>res.json({plans:(await loadState()).plans}));
+
+router.get("/plans",async (_req,res)=>res.json({plans:await readPlanCatalog()}));
 router.put("/plans",async (req,res)=>{
-  const plans=req.body?.plans;
-  if (!Array.isArray(plans)||plans.length!==3||!["basic","pro","ultra"].every(id=>plans.some((p:Plan)=>p?.id===id)))
+  const incoming=req.body?.plans;
+  const canonical=defaults().plans;
+  if(!Array.isArray(incoming)||incoming.length!==3||!canonical.every(target=>incoming.some((p:Plan)=>p?.id===target.id)))
     return res.status(400).json({error:"Exactly Basic, Pro and Ultra plans are required."});
-  for (const p of plans) {
-    if (typeof p.name!=="string"||typeof p.active!=="boolean"||(p.priceTnd!==null&&(!Number.isFinite(p.priceTnd)||p.priceTnd<0)))
-      return res.status(400).json({error:"Invalid plan configuration."});
-    for (const v of Object.values(p.limits||{})) if (!Number.isInteger(v)||v<0) return res.status(400).json({error:"Plan limits must be non-negative integers."});
+  for(const target of canonical){
+    const candidate=incoming.find((p:Plan)=>p.id===target.id);
+    if(typeof candidate.active!=="boolean"||candidate.name!==target.name||Number(candidate.priceTnd)!==target.priceTnd||candidate.costTargetTnd!==target.costTargetTnd||
+      Object.entries(target.limits).some(([key,value])=>candidate.limits?.[key]!==value)){
+      return res.status(400).json({error:"Plan prices, quotas and cost targets are locked to the approved 1click master plan. Only activation status can be changed."});
+    }
   }
-  const s=await loadState(); s.plans=plans; await saveState(); await audit("plans.updated","Subscription plan configuration updated");
-  res.json({success:true,plans:s.plans});
+  if(remoteAdminEnabled){
+    for(const candidate of incoming as Plan[]){
+      await adminDb<unknown>(`/rest/v1/subscription_plans?id=eq.${encodeURIComponent(candidate.id)}`,{
+        method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({active:candidate.active})
+      });
+    }
+  }else{
+    const current=await loadState();
+    current.plans=canonical.map(target=>({...target,active:(incoming as Plan[]).find(p=>p.id===target.id)!.active}));
+    await saveState();
+  }
+  await audit("plans.updated","Subscription plan activation updated; approved prices and quotas remain locked");
+  return res.json({success:true,plans:await readPlanCatalog()});
 });
+
 router.get("/providers",async (_req,res)=>res.json({providers:(await loadState()).providers.map(publicProvider)}));
 router.put("/providers",async (req,res)=>{
   const incoming=req.body?.providers;
