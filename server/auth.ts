@@ -363,7 +363,7 @@ export async function requireWorkspace(
         });
       }
 
-      return runWithWorkspace(workspaceId, next);
+      return runWithWorkspace(workspaceId, req.authUser!.id, req.accessToken!, next);
     } catch (error) {
       return sendError(res, error);
     }
