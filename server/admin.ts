@@ -133,8 +133,8 @@ async function readPlanCatalog():Promise<Plan[]>{
   );
   const base=defaults().plans;
   if(rows.length!==3||!base.every(p=>rows.some(row=>row.id===p.id)))throw new Error("Supabase plan catalogue must contain the three approved 1click plan IDs.");
-  return rows.map(row=>{
-    const fallback=base.find(p=>p.id===row.id)!;
+  return base.map(fallback=>{
+    const row=rows.find(item=>item.id===fallback.id)!;
     return {
       ...fallback,
       name:row.name,
