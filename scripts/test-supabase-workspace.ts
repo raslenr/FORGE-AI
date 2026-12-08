@@ -11,7 +11,7 @@ if(!url||!anon||!email||!password||!businessId)throw new Error("Set SUPABASE_URL
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 if(!uuid.test(businessId))throw new Error("ONECLICK_TEST_WORKSPACE_ID must be a UUID.");
 
-async function parse(response:Response){
+async function parse(response:Response):Promise<unknown>{
   const body=await response.json().catch(()=>null);
   if(!response.ok)throw new Error(`HTTP ${response.status}: ${body?.message||body?.details||body?.error_description||body?.error||"request failed"}`);
   return body;
@@ -21,8 +21,9 @@ async function main(){
     method:"POST",headers:{apikey:anon,"Content-Type":"application/json"},
     body:JSON.stringify({email,password})
   }));
-  const token=login.access_token as string;
-  const userId=login.user?.id as string;
+  const session=login as {access_token?:string;user?:{id?:string}};
+  const token=session.access_token||"";
+  const userId=session.user?.id||"";
   if(!token||!userId)throw new Error("Supabase Auth did not return a user session.");
   const authHeaders={apikey:anon,Authorization:`Bearer ${token}`,"Content-Type":"application/json"};
   const memberships=await parse(await fetch(`${url}/rest/v1/business_memberships?select=business_id,role&user_id=eq.${userId}&business_id=eq.${businessId}`,{headers:authHeaders}));
@@ -40,12 +41,12 @@ async function main(){
       method:"POST",headers:{...authHeaders,Prefer:"return=representation"},
       body:JSON.stringify({id,business_id:businessId,record_type:"reports",payload:{id,title:"1click Supabase smoke test",testOnly:true,createdAt:now,updatedAt:now}})
     });
-    const created=await parse(create);
+    const created=await parse(create) as Array<{id:string}>;
     if(!Array.isArray(created)||created[0]?.id!==id)throw new Error("Insert did not return the test record.");
     inserted=true;
     console.log("PASS workspace record insert through RLS");
 
-    const read=await parse(await fetch(`${url}/rest/v1/workspace_records?select=id,payload&business_id=eq.${businessId}&record_type=eq.reports&id=eq.${id}`,{headers:authHeaders}));
+    const read=await parse(await fetch(`${url}/rest/v1/workspace_records?select=id,payload&business_id=eq.${businessId}&record_type=eq.reports&id=eq.${id}`,{headers:authHeaders})) as Array<{id:string;payload:Record<string,unknown>}>;
     if(!Array.isArray(read)||read.length!==1||read[0].payload?.testOnly!==true)throw new Error("Read-after-insert failed.");
     console.log("PASS workspace record read-after-write");
 
@@ -66,7 +67,7 @@ async function main(){
     const deletion=await fetch(`${url}/rest/v1/workspace_records?business_id=eq.${businessId}&record_type=eq.reports&id=eq.${id}`,{
       method:"DELETE",headers:{...authHeaders,Prefer:"return=representation"}
     });
-    const deleted=await parse(deletion);
+    const deleted=await parse(deletion) as Array<{id:string}>;
     if(!Array.isArray(deleted)||!deleted.length)throw new Error("Delete did not return the temporary test record. Ensure the test user is workspace owner/admin.");
     inserted=false;
     console.log("PASS temporary test record cleanup through RLS");
@@ -83,10 +84,11 @@ async function main(){
     const plans=await parse(await fetch(`${url}/rest/v1/subscription_plans?select=id,name,monthly_price_tnd,entitlements&order=id`,{
       headers:{apikey:secret,Authorization:`Bearer ${secret}`}
     }));
-    const expected=[["starter","Basic",249,12,10,35],["growth","Pro",499,20,24,70],["pro","Ultra",899,30,48,140]];
+    const planRows=plans as Array<{id:string;name:string;monthly_price_tnd:string|number;entitlements:Record<string,unknown>}>;
+    const expected=[["starter","Basic",249,12,10,35],["growth","Pro",499,20,24,70],["pro","Ultra",899,30,48,140]] as const;
     for(const [id,name,price,posts,seconds,cost] of expected){
-      const plan=plans.find((p:Record<string,any>)=>p.id===id);
-      if(!plan||plan.name!==name||Number(plan.monthly_price_tnd)!==price||Number(plan.entitlements?.posts_monthly)!==posts||Number(plan.entitlements?.video_seconds_monthly)!==seconds||Number(plan.entitlements?.monthly_direct_cost_target_tnd)!==cost){
+      const plan=planRows.find(p=>p.id===id);
+      if(!plan||plan.name!==name||Number(plan.monthly_price_tnd)!==price||Number(plan.entitlements.posts_monthly)!==posts||Number(plan.entitlements.video_seconds_monthly)!==seconds||Number(plan.entitlements.monthly_direct_cost_target_tnd)!==cost){
         throw new Error(`Plan catalogue mismatch for ${id}.`);
       }
     }
