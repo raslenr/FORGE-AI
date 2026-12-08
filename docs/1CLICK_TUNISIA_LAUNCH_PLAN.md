@@ -1,222 +1,141 @@
-# 1click — Tunisia Launch & Implementation Plan
+# 1click — Tunisia Implementation & Financial Master Plan
 
-**Status:** implementation branch updated with researched Tunisia launch pricing; integrations are still being completed and validated.  
-**Business model:** hybrid SaaS + optional managed marketing service  
-**First market:** Tunisia  
-**Initial operating budget:** 2,000 TND  
-**Product promise:** “Your business deserves a full marketing team.”
+**Source of truth:** the approved 1click Implementation & Financial Master Plan supplied by the product owner. All pricing, quotas, unit-cost targets, launch budget and delivery priorities in this repository must follow this document. Do not substitute alternative pricing models.
 
-## 1. Product decision
+## 1. Product and business model
 
-1click is a coordinated AI marketing department for small businesses. It researches, plans, writes, designs, prepares video and advertising creatives, and reports on verified performance. Customers can use the SaaS directly or pay for optional human-assisted service.
+- Hybrid: self-service AI marketing SaaS plus optional human-assisted managed service.
+- First market: Tunisia.
+- Initial operating budget: **2,000 DT**.
+- Positioning: **Your business deserves a full marketing team.**
+- The customer buys coherent marketing work: research, planning, brand-consistent content, images, controlled video, campaign drafts and evidence-based reporting.
+- Do not promise guaranteed sales, unlimited AI or automatic growth.
 
-The product sells finished, useful marketing work—not unlimited AI messages and not guaranteed sales.
+### Non-negotiable preservation and governance
 
-### Non-negotiable governance
+- Preserve the existing React/Vite/Express application, homepage and 3D AI universe.
+- Preserve existing authentication, business workspace/membership model, dashboard modules and all eight agents.
+- Preserve existing Supabase plan IDs: `starter` = Basic, `growth` = Pro, `pro` = Ultra.
+- Do not reset Git history, overwrite uncommitted local work, create a paid Supabase branch, or silently change production data.
+- No post is published or scheduled and no advertising money is spent without explicit customer approval.
+- Premium generation must show its estimated cost and require customer confirmation.
+- The Growth Analyst & Auditor must distinguish verified facts, assumptions and recommendations; never invent business results.
 
-- No post, campaign, schedule, account change, or ad spend may be executed without the required explicit customer approval.
-- Preparing a campaign draft is not permission to launch it.
-- Premium generation must show its estimated customer credit cost before execution and require confirmation if it exceeds included plan allowances.
-- The Growth Analyst & Auditor must distinguish supplied facts, verified external evidence, assumptions, hypotheses, and recommendations. Never invent customers, sales, reach, conversion rates, competitor research, prices, or campaign results.
-- Advertising spend is separate from the 1click subscription and is paid by the customer to the advertising platform.
-- API keys remain server-side. No provider secret is returned to the browser.
-- The existing homepage, 3D AI universe, eight agents, authentication, workspace model, dashboard modules, and Basic/Pro/Ultra plan identifiers must be preserved.
+## 2. Subscription catalogue — authoritative launch prices
 
-## 2. Existing product foundation
+All prices are monthly and before applicable VAT.
 
-The existing application is React + Vite + TypeScript with an Express server. Supabase production project: `1click-production` (`aruwcyhsexkhdlysasnm`).
+| Display name | Existing Supabase ID | Monthly price | Workspaces | Social channels | Posts/month | Successful AI video seconds/month | Internal direct-cost target |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Basic | `starter` | **249 DT** | 1 | 1 | 12 | 10 | 35 DT |
+| Pro | `growth` | **499 DT** | 1 | 2 | 20 | 24 | 70 DT |
+| Ultra | `pro` | **899 DT** | 1 | 3 | 30 | 48 | 140 DT |
 
-The inspected production schema already contains:
-- `businesses`, `business_memberships`, `platform_admins`
-- `subscription_plans`, `subscriptions`, `payments`
-- `expenses`, `usage_events`
-- `workspace_profiles`, `workspace_records`
-- `invoices`, `billing_webhook_events`
+### Included deliverables
 
-All listed public tables had RLS enabled at the time of inspection. The five recorded production migrations include tenant workspace storage and billing/onboarding foundations. Existing plan IDs are retained; do not create duplicate billing tables.
+**Basic — 249 DT/month**
+- One business workspace and one social channel.
+- Twelve posts and ten successful AI-generated video seconds per month.
+- Captions, hashtags and images.
+- Monthly content calendar and basic report.
+- All eight agents with Basic limits.
 
+**Pro — 499 DT/month**
+- One business workspace and two social channels.
+- Twenty posts and twenty-four successful AI-generated video seconds per month.
+- Competitor research, brand consistency and campaign planning.
+- Detailed monthly report.
+- All eight agents with Pro limits.
 
+**Ultra — 899 DT/month**
+- One business workspace and three social channels.
+- Thirty posts and forty-eight successful AI-generated video seconds per month.
+- SEO/content planning, advanced analytics, priority generation and advanced campaign drafts.
+- All eight agents with Ultra limits.
 
-### Production reconciliation findings (read-only, 8 December 2026)
+Quotas are not unlimited. Count video seconds only after successful provider output. Failed provider requests must not consume quota. Do not silently add other monthly allowances (messages, missions, image counts or storage quotas) as commercial promises unless the owner approves a revision to this master plan.
 
-The live Supabase project currently reports plan IDs `starter`, `growth`, and `pro`, with stored monthly prices 19, 49, and 99 TND. The corrected mapping preserves these IDs: `starter` = Basic (49 DT), `growth` = Pro (99 DT), and `pro` = Ultra (199 DT). The live subscriptions table was read and contained no rows at the time of the audit. The admin defaults and reviewed migration are being aligned to this mapping; do not introduce new plan IDs.
+## 3. Optional managed-service layer
 
-There is also a migration-history discrepancy: Supabase reports a tenant-storage migration version `20261201214138`, while the checked Git branch contains a similarly named migration file `20261201220000_create_tenant_workspace_storage.sql`. Reconcile the migration ledger and repository history before applying any further migration. Do not resolve this by resetting or replaying production migrations.
+These are optional services, separate from SaaS entitlements:
+- Assisted onboarding and brand setup: **149 DT one-time**.
+- Monthly human review and content refinement: **+199 DT/month**.
+- Managed campaign preparation and optimisation: **+299 DT/month**.
+- Custom brand identity: **from 399 DT**.
 
-The production database currently has one business, one membership, one workspace profile, and no workspace records or usage events. This is a read-only snapshot, not a permanent count.
+Initially cap managed-service customers to the human delivery capacity available. Measure human hours before scaling.
 
-The important implementation gap is that `server/store.ts` still persists workspace data in local JSON files, while the marketing API routes call that store. Admin provider credentials are encrypted in local admin JSON, but the admin API explicitly says they are not yet wired into the live mission model router. Subscription/payment tables exist, but this does not prove checkout, verified webhook processing, or recurring billing is complete.
+## 4. AI provider strategy
 
-**Migration discipline:** this branch contains a reviewable migration file. Do not apply it to production until it has been reviewed, tested against a development database, and explicitly approved.
+Use a modular server-side provider adapter. Do not couple agents directly to one vendor.
 
-## 3. Eight-agent operating model
+- Primary: **fal.ai**.
+- Backup: **Runway API**.
+- Specialist/premium options: **Google Veo** and **MiniMax**, after testing.
+- Voice/audio: add specialist services when required by a real deliverable.
+- Provider API keys stay on the server and never appear in browser responses.
 
-| Agent | Responsibility | Required output |
-|---|---|---|
-| CMO | Owns strategy, goals, priorities, and coordination | Marketing brief and approved strategic direction |
-| Market Intelligence | Competitors, market, audience, local demand, keywords and trends | Evidence-backed research with sources and confidence |
-| Brand Strategist | Positioning, value proposition, tone, messaging and identity | Brand rules and campaign direction |
-| Social Media Director | Channels, content pillars, calendar and social copy | Monthly social plan and draft calendar |
-| Creative Director | Visual concepts, image/video briefs and creative quality | Image/video briefs and generated creative drafts |
-| SEO & Content | SEO, website copy, blogs, captions and content | SEO plan and content drafts |
-| Performance Marketing | Meta/Google/TikTok campaign structure, audiences, copy and KPIs | Advertising drafts and budget proposals—not live campaigns |
-| Growth Analyst & Auditor | Fact checking, consistency, cost review and performance analysis | Audit findings and reports based only on evidence |
+Initial model candidates from the approved plan:
+- Images: FLUX Schnell (economy), Nano Banana (standard), Nano Banana Pro (premium).
+- Video: MiniMax H3 Max Turbo, H3 Max, Kling v2.5 Turbo, Kling v3 Pro.
+- Retrieve current model pricing dynamically before each estimate. The published prices in the business plan are examples, not permanent hardcoded prices.
+- Economy is the normal default. Standard is selected when quality warrants it. Premium is used only when the customer chooses it or explicitly approves its cost.
 
-All agents share one workspace context: business profile, brand guidelines, approved strategy, customer restrictions, prior work, usage limits, and approvals. The CMO orchestrates the work; the Auditor checks it before it is presented as ready.
+Temporary financial illustration only: 3.10 TND/USD. Update FX assumptions from a reliable current source before financial decisions.
 
-## 4. Corrected Tunisia-first pricing
+## 5. Generation workflow and cost controls
 
-**Commercial decision:** retire the old 249 / 499 / 899 DT software-subscription proposal. Those prices were too close to done-for-you agency packages for a self-service AI SaaS product. 1click launches with accessible software-only subscriptions and sells human delivery separately.
+Every generation must:
+1. Authenticate the customer and verify membership in the business workspace.
+2. Check active subscription, remaining plan quota and any purchased credits.
+3. Retrieve current provider/model pricing and estimate cost.
+4. Reserve the required allowance/credits atomically with an idempotency key.
+5. Call the provider through the server-side adapter and persist job state.
+6. Record actual provider cost and successful output quantity.
+7. Settle actual usage and release unused reservation; release the reservation on failure.
+8. Store the asset privately and expose it only after workspace authorization.
+9. Show the result, usage consumed and remaining allowance.
 
-Market references checked 8 December 2026:
-- NUQYAN publicly lists managed social packages at 249 / 349 / 599 DT per month, including content creation and Reels.
-- web6.tn lists managed social services at 350 / 650 / 1,200 DT per month.
-- TunAffaires lists managed community management from 900 DT/month; Anchor Agency lists agency retainers from 2,500 DT/month.
-- These are service prices, not direct SaaS competitors. They demonstrate why 1click must distinguish self-service software from human-managed work.
+Retries must not double-charge. Queue long-running video jobs; do not hold an HTTP request open. Never allow an agent to silently choose Premium or exceed a plan quota.
 
-### Self-service subscriptions
-
-| Display plan | Preserved database ID | Monthly | Annual (2 months free) | Monthly allowance |
-|---|---|---:|---:|---|
-| Basic | `starter` | **49 DT** | **490 DT** | 20 AI missions, 150 chat messages, 20 standard images, 10 economy video seconds, 8 content drafts, 1 social account, 1 GB asset storage |
-| Pro | `growth` | **99 DT** | **990 DT** | 60 AI missions, 600 chat messages, 60 standard images, 30 economy video seconds, 20 content drafts, 2 social accounts, 5 GB storage |
-| Ultra | `pro` | **199 DT** | **1,990 DT** | 150 AI missions, 1,800 chat messages, 120 standard images, 60 economy video seconds, 40 content drafts, 4 social accounts, 20 GB storage |
-
-All three plans can use the eight specialist agents; usage limits vary by tier. A mission is an orchestrated unit of work, so image/video generations are metered separately and mission counts cannot bypass media quotas. Social account counts mean connected accounts, not automatic permission to publish.
-
-Prices are launch hypotheses to validate with the first 10–20 paid customers, not proven willingness-to-pay data. Show prices in TND. Confirm tax treatment with the accountant before public checkout. Never advertise unlimited AI.
-
-### Model and quota rules
-
-- Included video uses the economy model tier only. Premium video models are separately priced add-ons and always require the customer to see and confirm the price first.
-- Image allowances count successful outputs. Failed jobs release reservations.
-- Regeneration and variations count as new outputs; no unlimited retry loops.
-- All eight agents are available in each tier; higher tiers provide more missions, assets, connected accounts and storage.
-- A content draft is not a published post. Publishing, scheduling, connected account actions and ad spend remain behind explicit approval and supported integrations.
-
-### Managed services (separate human-delivery products)
-
-These are optional service contracts, not features silently included in software subscriptions:
-- **Managed Start — 349 DT/month:** monthly strategy check-in, up to 8 reviewed content pieces, calendar preparation and one revision round.
-- **Managed Growth — 699 DT/month:** up to 12 reviewed content pieces, up to 2 short-form edits from customer-supplied footage/assets, calendar preparation and monthly results review.
-- **Managed Partner — from 1,290 DT/month:** scoped human-managed production and campaign operations, with workload and deliverables defined in a signed quote.
-- **Brand onboarding — 99 DT one-time:** business profile, brand voice and initial content pillars.
-- Ad platform budget, influencer fees, photography, filming and third-party purchases are always separate and paid by the customer.
-
-Do not sell managed packages until staffing and delivery capacity are assigned. Human review time must be measured and deducted from service margin.
-
-### Optional generation top-ups (do not activate until metering + checkout are live)
-
-- Standard image bundle: 20 images for 10 DT.
-- Economy video bundle: 10 seconds for 5 DT.
-- Premium model jobs: dynamically priced from current provider price, FX rate, estimated retries and target margin; require confirmation before execution.
-
-These are initial test prices only. Store actual provider cost for every job. Never hardcode model prices as permanent truths.
-
-## 5. AI provider strategy
-
-Use a provider adapter layer so model vendors can be changed without rewriting agents.
-
-- Initial primary: fal.ai, subject to account/API access and pilot testing.
-- Backup: Runway API, after a separate integration and price/quality evaluation.
-- Future specialist options: Google Veo and MiniMax.
-- Text and research: existing OpenAI-compatible server adapter initially; provider selection must remain server-side.
-- Voice: ElevenLabs or a tested alternative.
-- Audio: optional, only when requested by a customer deliverable.
-
-Initial fal model candidates from the business-plan research:
-- Economy images: FLUX Schnell.
-- Standard branded images: Nano Banana.
-- Premium image work: Nano Banana Pro.
-- Economy video: MiniMax H3 Max Turbo.
-- Standard video: MiniMax H3 Max.
-- Higher-quality video: Kling v2.5 Turbo.
-- Premium video: Kling v3 Pro.
-
-Published example prices in the source plan included FLUX Schnell at $0.003/MP, Nano Banana at $0.0398/image, Nano Banana Pro at $0.15/image, H3 Max Turbo at $0.025/video-second, H3 Max at $0.05/second, Kling v2.5 Turbo at $0.07/second, and Kling v3 Pro at $0.14/second. These are planning references only—not hardcoded prices or guaranteed current quotations. Query the provider pricing API before estimating every job.
-
-For illustration only, use 3.10 TND/USD until Finance updates the rate. Example six-second costs at those reference prices: H3 Max Turbo ≈0.465 DT, H3 Max ≈0.93 DT, Kling v2.5 Turbo ≈1.30 DT, Kling v3 Pro ≈2.60 DT, before retries, FX fees, taxes, storage and text processing.
-
-### Routing tiers
-
-- Economy: default for routine content.
-- Standard: chosen when quality materially improves the deliverable and allowance permits it.
-- Premium: explicit customer selection/confirmation only; never silently selected by an agent.
-
-Never promise unlimited premium video.
-
-## 6. Generation cost and credit controls
-
-Every generation must follow this server-side sequence:
-
-1. Authenticate the user and verify workspace membership.
-2. Verify active plan, feature entitlement, remaining quota and per-workspace limits.
-3. Resolve the selected provider/model and current provider price.
-4. Calculate estimated provider cost, FX assumption, retry reserve and customer credit debit.
-5. Show the estimate and obtain explicit confirmation for premium/over-limit work.
-6. Reserve credits atomically using an idempotency key.
-7. Submit the provider job and persist its ID/status.
-8. Poll or receive the result; do not block a web request for a long video job.
-9. Store the generated file privately and save asset metadata.
-10. Settle actual usage, release unused reservation on success, or release the full reservation on failure.
-11. Show output, actual cost/credits consumed, and remaining allowance.
-
-A retry must not double-charge the customer. Provider queue wait time and failed requests must not be treated as successful output. Store both provider cost and customer credits separately; never confuse revenue with AI cost.
-
-### Internal monthly direct-cost planning caps
-
-| Plan | Direct-cost target | Guardrail |
-|---|---:|---|
-| Basic | 35 DT | Included quotas + credit reservation |
-| Pro | 70 DT | Included quotas + credit reservation |
-| Ultra | 140 DT | Included quotas + credit reservation |
-
-Illustrative cost allocation:
+### Internal monthly direct-cost targets
 
 | Cost category | Basic | Pro | Ultra |
 |---|---:|---:|---:|
-| Text AI and research | 5 | 10 | 20 |
-| Images | 3 | 5 | 10 |
-| Video | 12 | 30 | 65 |
-| Voice/audio | 2 | 4 | 8 |
-| Infrastructure/storage | 5 | 8 | 12 |
-| Retries/operations | 8 | 13 | 25 |
-| **Total target** | **35** | **70** | **140** |
+| Text AI and research | 5 DT | 10 DT | 20 DT |
+| Images | 3 DT | 5 DT | 10 DT |
+| Video | 12 DT | 30 DT | 65 DT |
+| Voice and audio | 2 DT | 4 DT | 8 DT |
+| Infrastructure and storage | 5 DT | 8 DT | 12 DT |
+| Retry and operational allowance | 8 DT | 13 DT | 25 DT |
+| **Total target** | **35 DT** | **70 DT** | **140 DT** |
 
-These are planning caps, not measured invoices. Measure real usage in the pilot and revise plan quotas before scaling.
+These are planning caps, not measured invoices. Use real provider usage records during the pilot and revise quotas only through an explicit product decision.
 
-## 7. Revised unit economics and break-even scenarios
+### Contribution before other expenses
 
-These are cost ceilings for planning, not measured production invoices. They include model usage, infrastructure allocation and a retry/operations reserve. The application must replace assumptions with actual provider usage records.
-
-| Plan | Monthly price | Direct-cost ceiling | Contribution before payment/tax/fixed costs |
+| Plan | Price | Direct-cost target | Contribution |
 |---|---:|---:|---:|
-| Basic | 49 DT | 12 DT | 37 DT |
-| Pro | 99 DT | 25 DT | 74 DT |
-| Ultra | 199 DT | 50 DT | 149 DT |
+| Basic | 249 DT | 35 DT | 214 DT |
+| Pro | 499 DT | 70 DT | 429 DT |
+| Ultra | 899 DT | 140 DT | 759 DT |
 
-At these ceilings, direct-cost gross margins are approximately 76%, 75% and 75%. If measured costs exceed a plan ceiling, reduce allowances or increase price; do not hide overages.
+Contribution excludes payment fees, VAT, salaries, marketing, administration and fixed expenses.
 
-Illustrative mixes:
-- 10 customers (4 Basic, 4 Pro, 2 Ultra): 1,188 DT MRR; 248 DT direct-cost ceiling; 940 DT contribution.
-- 20 customers (8 Basic, 8 Pro, 4 Ultra): 2,376 DT MRR; 496 DT direct-cost ceiling; 1,880 DT contribution.
-- 50 customers (20 Basic, 20 Pro, 10 Ultra): 5,940 DT MRR; 1,240 DT direct-cost ceiling; 4,700 DT contribution.
+### Exact 20-customer example
 
-These are scenarios, not forecasts or net profit. They exclude payment fees, taxes, founder compensation, support, acquisition, refunds, chargebacks, managed-service labour and other fixed costs.
+- 6 Basic: 1,494 DT.
+- 10 Pro: 4,990 DT.
+- 4 Ultra: 3,596 DT.
+- **Subscription revenue: 10,080 DT/month.**
+- **Estimated direct AI/infrastructure cost: 1,470 DT/month.**
+- **Contribution before other expenses: 8,610 DT/month.**
 
-Konnect's public pricing lists 1.3% for Tunisian cards/e-Dinar, 2.9% for international cards and 2 DT per bank transfer; verify merchant terms. Confirm recurring tokenised billing before promising automatic renewal.
+This is a scenario, not a forecast or net profit. Do not use it as a spending or hiring commitment.
 
-### Pricing validation gates
+## 6. Initial operating budget — 2,000 DT
 
-- Interview at least 15 Tunisian business owners across cafés/restaurants, salons, retail and tourism.
-- Offer paid pilots at the published price, not only free trials.
-- Track conversion by tier, churn, support hours, successful generations and actual provider costs.
-- Keep prices stable for the first 10 paying customers unless real data shows a margin or conversion problem.
-- Review after 30 days; change prices only with an explicit product decision and update website, admin entitlements and Supabase catalog together.
-
-## 8. Initial 2,000 DT operating budget
-
-| Allocation | Budget |
+| Allocation | Amount |
 |---|---:|
 | AI API credits | 350 DT |
 | Hosting, database and storage | 200 DT |
@@ -227,146 +146,120 @@ Konnect's public pricing lists 1.3% for Tunisian cards/e-Dinar, 2.9% for interna
 | Emergency and usage reserve | 400 DT |
 | **Total** | **2,000 DT** |
 
-Do not buy the full API allocation on day one. Begin with 100–150 DT of credits, test controlled workflows, measure actual cost, and only top up when customer demand justifies it. This plan is a budget allocation, not permission to make purchases.
+Start with only **100–150 DT** of API credits. Measure real usage before topping up. The allocation is a budget, not permission to purchase credits.
 
-## 9. Payments and compliance
+## 7. Eight-agent workflow
 
-Evaluate Konnect for Tunisia. The source plan recorded indicative published fees of 1.3% for Tunisian cards/e-Dinar, 2.9% for international cards and 2 DT for bank transfer, with no setup/subscription fee. Verify current merchant terms directly before integration. Confirm whether the specific merchant account supports recurring tokenised billing; do not assume that a hosted payment session provides automatic monthly renewal.
+1. CMO: strategy, goals and orchestration.
+2. Market Intelligence: competitors, audience, local demand, keywords and trends.
+3. Brand Strategist: positioning, identity, tone and consistency.
+4. Social Media Director: channels, content pillars and calendar.
+5. Creative Director: image/video concepts and creative production.
+6. SEO & Content: website content, SEO, blogs and copy.
+7. Performance Marketing: campaign structures, audience ideas, ad copy and budget drafts.
+8. Growth Analyst & Auditor: evidence checks, cost review, performance and recommendations.
 
-Payment lifecycle:
-1. Create a pending subscription/payment intent server-side.
-2. Redirect to the gateway.
-3. Receive webhook and verify signature/event with the provider server-side.
-4. Enforce idempotency and record the event.
-5. Only a verified successful payment activates the subscription and grants entitlements/credits.
-6. Record invoice/receipt details in accordance with local requirements.
-7. Failed, replayed or unverified webhooks never grant access or credits.
+All agents use one shared business context and return structured outputs. The Auditor flags unsupported claims.
 
-Advertising budget remains outside subscription billing. Confirm Tunisian VAT, e-invoicing, company and invoice obligations with a qualified local accountant before launch.
+## 8. Supabase and backend architecture
 
-## 10. Supabase data architecture
+Reuse the existing production Supabase project and existing workspace/billing model. Do not create a paid development branch. Preserve tenant boundaries and existing data.
 
-Production already has workspace profiles/records, usage events, subscriptions, payments, invoices and billing webhook event tables. Reuse these. The review migration added alongside this document proposes only the missing AI job, usage-ledger, credit, asset, approval and publishing tables.
+The production AI foundation includes:
+- `ai_jobs`: queued/running/succeeded/failed job lifecycle and idempotency.
+- `ai_usage_ledger`: provider units, USD/TND cost, FX and customer consumption.
+- `credit_transactions`: grant, reserve, capture, release, purchase and refund ledger.
+- `generated_assets`: private generated-file metadata.
+- `approval_requests`: customer approval decisions and history.
+- `publishing_jobs`: publishing queue guarded by a matching approved request.
+
+Continue using `workspace_profiles`, `workspace_records`, existing `subscriptions`, `subscription_plans`, payments, invoices and webhook records. Move workspace persistence out of local JSON and into Supabase before production scale.
 
 Security requirements:
-- Every row is scoped to a business workspace.
-- Membership is verified before every workspace API operation.
-- RLS remains enabled; authenticated clients receive read access only where appropriate.
-- Sensitive mutations are performed server-side after auth and membership validation.
-- Provider keys and service-role credentials never reach the browser.
-- Usage/credit ledgers are append-oriented and idempotent.
-- Cross-tenant reads/writes must fail.
-- Generated files are stored in private storage; serve them only after checking workspace membership.
-- No JSON-file fallback may silently become production persistence.
+- RLS enabled and membership checked for every workspace operation.
+- No cross-tenant access to content, jobs, assets, credits or reports.
+- Provider/service-role secrets server-side only.
+- Usage and credit ledgers append-oriented and idempotent.
+- Private storage; authorize every asset read/download.
+- Do not treat local JSON as production persistence.
 
-## 11. Delivery sequence
+## 9. Payments and billing
 
-### Phase 0 — Repository and production audit
-- Compare local and remote Git state; preserve local changes and backups.
-- Inspect existing migrations, RLS, auth, API routes, provider settings, approval routes and plan entitlements.
-- Establish clean lint/build baseline.
-- No production writes.
+Evaluate Konnect for Tunisia. Verify merchant pricing, recurring/tokenised billing support, webhook signature verification and invoice requirements before launch. A browser success redirect is not proof of payment. Only a verified, idempotent server-side payment event may activate a subscription or grant credits. Advertising budget is separate and paid by the customer to the ad platform. Confirm VAT and e-invoicing obligations with a Tunisian accountant.
 
-### Phase 1 — Durable tenant storage and AI foundation
-- Move workspace profile and record persistence from local JSON to Supabase.
-- Add AI jobs, idempotency, usage ledger, credit transactions and asset metadata.
-- Add provider adapter and dynamic cost estimates.
-- Add queue-safe job lifecycle and failed-job reservation release.
-- Test tenant isolation with two separate workspaces.
+## 10. Tunisia launch strategy
 
-### Phase 2 — Real AI production
-- Wire server-side text/image/video/voice providers.
-- Apply business profile and brand rules to every generation.
-- Connect the eight existing agents to one shared context and orchestrator.
-- Save private assets and actual usage records.
-- Enforce plan quotas and cost budgets.
+First customer segments:
+1. Restaurants and cafés.
+2. Beauty salons.
+3. Retail and fashion.
+4. Hotels and tourism.
 
-### Phase 3 — Approval and publishing
-- Connect approvals to content, calendar and campaign records.
-- Add edit/reject/regenerate and approval history.
-- Connect social scheduling only after approval.
-- Require separate approval for campaign launch and ad spend.
-- Prove an unapproved item cannot be published or spent.
-
-### Phase 4 — Billing
-- Configure Basic, Pro and Ultra while preserving IDs.
-- Complete payment gateway, verified webhooks, subscription status and invoices.
-- Confirm recurring payment support before enabling automatic renewals.
-- Add credit top-ups only after pricing and margins are measured.
-
-### Phase 5 — Managed service, analytics and launch
-- Add onboarding/review/managed-service assignment records.
-- Connect only supported analytics sources.
-- Build reports from verified metrics and label estimates.
-- Run a 10–20 business pilot before broad launch.
-
-## 12. Tunisia go-to-market
-
-Initial customer segments:
-1. Restaurants and cafés: menus, offers, food photography and Reels.
-2. Beauty salons: services, promotions and booking-focused content.
-3. Retail/fashion: product campaigns and catalogues.
-4. Hotels/tourism: seasonal campaigns and destination content.
-
-First 30 days:
-- Identify 30 suitable businesses.
-- Personally contact 20.
-- Offer 5 discounted pilot slots for structured feedback and permission to show approved work.
-- Demonstrate a sample campaign using the business's real information.
+First 30-day commercial target:
+- Identify 30 local businesses and personally contact 20.
+- Offer 5 discounted pilots in exchange for structured feedback and permission to show approved work.
+- Demonstrate a sample campaign using actual business information.
 - Target 3–5 paid conversions; this is a target, not a guarantee.
-- Measure actual generation cost and human delivery time for every deliverable.
+- Measure actual generation cost and human delivery time.
 
-Compete on speed, consistency, clear usage limits, owner control and measurable work—not merely on claiming to use AI. Use real customer photos/footage where they outperform synthetic imagery.
+First commercial milestone: 10 paying customers. The initial target is not 1,000 free registrations. Build secure architecture that can scale, but validate demand and unit economics with paying customers first.
 
-## 13. Weekly operating dashboard
+## 11. Delivery roadmap
 
-Track:
-- MRR from verified successful payments only.
-- Active paid subscriptions and churn.
-- Provider cost by customer, model and asset.
-- Estimated versus actual generation cost.
-- Successful, failed and retried jobs.
-- Credits reserved, captured and released.
-- Customer approval/rejection rates.
-- Human support/delivery time.
-- Actual leads/conversions only when a connected source supports them.
-- Gross contribution per plan after measured variable costs.
+**Phase 1 — Secure foundation**
+- Audit migrations, RLS, authentication and workspace routes.
+- Finish Supabase-backed workspace storage.
+- Add/verify AI jobs, usage ledger, credit reservations, private assets and idempotency.
+- Add server-side provider adapter, dynamic pricing and job queue.
+- Test isolation with two separate customer workspaces.
 
-## 14. Launch acceptance checklist
+**Phase 2 — Real AI production**
+- Connect text, fal image/video, voice and subtitles.
+- Connect the existing eight agents to a shared context/orchestrator.
+- Apply brand guidelines and persist assets and actual provider costs.
+- Enforce Basic/Pro/Ultra quotas.
 
-- [ ] Homepage and 3D AI universe unchanged.
-- [ ] Existing authentication and workspace creation verified.
-- [ ] Workspace records persisted in Supabase, not local JSON.
-- [ ] Two-tenant isolation verified by automated tests.
-- [ ] All eight existing agents execute their assigned work.
-- [ ] Image/video/audio generation runs server-side.
-- [ ] API keys never appear in browser responses or logs.
-- [ ] Every AI job has an idempotency key and lifecycle status.
-- [ ] Estimated and actual costs are recorded.
-- [ ] Basic/Pro/Ultra quotas are enforced.
-- [ ] Failed jobs release reserved credits.
-- [ ] Premium generation requires explicit confirmation.
+**Phase 3 — Approval and publishing**
+- Integrate edit/reject/regenerate and approval history.
+- Connect scheduling/social integrations only after approval.
+- Require separate approval for campaign launch and ad spend.
+- Prove unapproved actions are blocked.
+
+**Phase 4 — Payments**
+- Configure the three plans and preserve IDs.
+- Integrate gateway, verified webhooks, subscription state and receipts.
+- Confirm recurring payment support before automatic renewals.
+- Add top-ups only after metering and margin validation.
+
+**Phase 5 — Managed service and analytics**
+- Add assisted onboarding and human review assignments.
+- Connect available analytics sources.
+- Build reports only from verified data.
+- Pilot with 10–20 Tunisian businesses before broad launch.
+
+## 12. Launch acceptance checklist
+
+- [ ] Existing homepage and 3D AI universe unchanged.
+- [ ] Existing authentication and workspace creation work.
+- [ ] Workspace records persist in Supabase, not local JSON.
+- [ ] RLS and two-tenant isolation tests pass.
+- [ ] All eight agents complete their assigned work.
+- [ ] Image/video generation runs server-side.
+- [ ] Provider secrets never reach the browser.
+- [ ] Every job records estimated and actual cost.
+- [ ] Basic/Pro/Ultra quotas are enforced exactly as above.
+- [ ] Failed jobs release reservations and consume no successful-output quota.
+- [ ] Premium generation requires customer confirmation.
 - [ ] Unapproved content cannot be scheduled or published.
 - [ ] Advertising spend requires explicit customer approval.
-- [ ] Payment webhooks are verified and idempotent.
-- [ ] Admin revenue/cost dashboards use real records only.
-- [ ] `pnpm run lint` passes.
-- [ ] `pnpm run build` passes.
+- [ ] Verified payment webhooks activate plans exactly once.
+- [ ] Admin financial metrics use real records, not estimates.
+- [ ] `pnpm run lint` and `pnpm run build` pass.
 
-## 15. Immediate engineering boundary
+## 13. Engineering rules
 
-The current GitHub branch is the baseline for this isolated implementation branch. The user's local working tree may contain unpushed/uncommitted changes that GitHub cannot see; do not overwrite, reset, or assume those files are represented here. On 8 December 2026, the production subscription catalog was deliberately updated with the user's approval: existing IDs were preserved and repriced as starter=Basic 49/490 DT, growth=Pro 99/990 DT, pro=Ultra 199/1,990 DT. A read-back query verified all three rows and their entitlements. No subscription rows existed at the time of that change.
-
-The AI jobs/credits/assets/approvals migration remains unapplied pending isolated branch validation. No provider credits were purchased, no provider secrets were added, no deployment or merge occurred, and no content was published or ad spend initiated.
-
-
-## 16. Research references
-
-- NUQYAN Tunisia managed social packages: https://www.nuqyan.tn/fr/services/reseaux-sociaux
-- web6.tn community-management packages: https://web6.tn/services/community-management/
-- TunAffaires indicative Tunisia pricing: https://www.tunaffaires.tn/en/tarifs/
-- Anchor Agency Tunisia pricing: https://anchor.tn/en/pricing/
-- fal.ai live model API pricing: https://fal.ai/pricing
-- Konnect Tunisia payment pricing: https://pay.konnect.network/en/pricing/
-
-Competitor prices are publicly advertised offers and may change. They are market references, not audited sales data.
+- Make small, reviewable changes on the existing feature branch.
+- Preserve local uncommitted work and backups; do not reset or overwrite the local tree.
+- Reconcile migration history before applying new production migrations.
+- Do not buy API credits, configure paid provider commitments, publish content, spend advertising money or deploy without explicit approval.
+- No alternative subscription price or quota may be introduced without updating this master plan and receiving owner approval.
