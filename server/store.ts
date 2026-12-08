@@ -23,7 +23,7 @@ const remoteEnabled = Boolean(supabaseUrl && supabaseKey);
 
 export function getStorageBackend() {
   if (remoteEnabled) return "supabase";
-  if (process.env.NODE_ENV === "production") return "unconfigured";
+  if (supabaseUrl || process.env.NODE_ENV === "production") return "unconfigured";
   return "local-development";
 }
 export function getCurrentWorkspaceScope() {
@@ -56,7 +56,7 @@ async function persist(state:StoreState,key:string){
   }
 }
 async function ensureLoaded():Promise<{state:StoreState;key:string}>{
-  if (remoteEnabled || process.env.NODE_ENV === "production") throw new Error("Local JSON storage is disabled when Supabase is configured or in production.");
+  if (supabaseUrl || process.env.NODE_ENV === "production") throw new Error("Local JSON storage is disabled when Supabase is configured or in production.");
   const key=currentKey(),state=getState();
   state.ready??=(async()=>{
     const file=fileFor(key);await mkdir(path.dirname(file),{recursive:true});
