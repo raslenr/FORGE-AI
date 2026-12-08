@@ -355,6 +355,18 @@ Track:
 
 ## 15. Immediate engineering boundary
 
-The current GitHub branch is the baseline for this isolated implementation branch. The user's local working tree may contain unpushed/uncommitted changes that GitHub cannot see; do not overwrite, reset, or assume those files are represented here. The Supabase production schema has been inspected read-only. The accompanying migration is a review artifact only and has not been applied.
+The current GitHub branch is the baseline for this isolated implementation branch. The user's local working tree may contain unpushed/uncommitted changes that GitHub cannot see; do not overwrite, reset, or assume those files are represented here. On 8 December 2026, the production subscription catalog was deliberately updated with the user's approval: existing IDs were preserved and repriced as starter=Basic 49/490 DT, growth=Pro 99/990 DT, pro=Ultra 199/1,990 DT. A read-back query verified all three rows and their entitlements. No subscription rows existed at the time of that change.
 
-No production migration, production data write, paid API purchase, deployment, publishing, ad launch, or merge to the existing working branch is authorised by this document.
+The AI jobs/credits/assets/approvals migration remains unapplied pending isolated branch validation. No provider credits were purchased, no provider secrets were added, no deployment or merge occurred, and no content was published or ad spend initiated.
+
+
+## 16. Research references
+
+- NUQYAN Tunisia managed social packages: https://www.nuqyan.tn/fr/services/reseaux-sociaux
+- web6.tn community-management packages: https://web6.tn/services/community-management/
+- TunAffaires indicative Tunisia pricing: https://www.tunaffaires.tn/en/tarifs/
+- Anchor Agency Tunisia pricing: https://anchor.tn/en/pricing/
+- fal.ai live model API pricing: https://fal.ai/pricing
+- Konnect Tunisia payment pricing: https://pay.konnect.network/en/pricing/
+
+Competitor prices are publicly advertised offers and may change. They are market references, not audited sales data.
