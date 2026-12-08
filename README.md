@@ -69,9 +69,10 @@ Then run:
 
 ```powershell
 pnpm run test:supabase
+pnpm run test:workspace-store
 ```
 
-It signs in with the test account, verifies membership and profile reads, creates/reads/updates/deletes one temporary report record through the authenticated RLS path, optionally checks another workspace is invisible, and verifies the Basic/Pro/Ultra catalogue.
+The first command signs in with the test account, verifies membership and profile reads, creates/reads/updates/deletes one temporary report record through the authenticated RLS path, optionally checks another workspace is invisible, and verifies the Basic/Pro/Ultra catalogue. The second exercises the actual server/store.ts adapter against Supabase for profile reads and record create/list/get/update/delete.
 
 For local AI testing without creating a paid subscription, set `ONECLICK_DEV_ALLOW_UNPAID_AI=true` only in local development. Do not enable it in production. Successful post drafts consume the plan post quota; failed jobs release the reservation. Provider cost is not reported as measured until the configured provider supplies a verified cost value.
 
