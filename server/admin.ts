@@ -35,7 +35,22 @@ let writeQueue: Promise<void> = Promise.resolve();
 async function loadState(): Promise<AdminState> {
   if (state) return state;
   await mkdir(path.dirname(statePath), { recursive:true });
-  try { state = { ...defaults(), ...(JSON.parse(await readFile(statePath,"utf8")) as Partial<AdminState>) }; }
+  try {
+    const saved = JSON.parse(await readFile(statePath,"utf8")) as Partial<AdminState>;
+    const base = defaults();
+    const savedPlans = Array.isArray(saved.plans) ? saved.plans : [];
+    const findSaved = (targetId:string) => {
+      if (targetId === "starter") return savedPlans.find(p => p.id === "starter" || p.id === "basic");
+      if (targetId === "growth") return savedPlans.find(p => p.id === "growth" || (p.id === "pro" && p.name === "Pro"));
+      return savedPlans.find(p => p.id === "ultra" || (p.id === "pro" && p.name === "Ultra"));
+    };
+    const plans = base.plans.map(target => ({
+      ...target,
+      active: findSaved(target.id)?.active ?? target.active,
+    }));
+    state = { ...base, ...saved, plans };
+    await saveState();
+  }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     state = defaults(); await saveState();
