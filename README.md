@@ -62,7 +62,7 @@ The importer only matches existing Supabase business UUIDs, preserves source fil
 Set these local-only variables in `.env` using a test user and workspace:
 - `ONECLICK_TEST_EMAIL`
 - `ONECLICK_TEST_PASSWORD`
-- `ONECLICK_TEST_WORKSPACE_ID`
+- Optional `ONECLICK_TEST_WORKSPACE_ID` if the test account has multiple workspaces; otherwise the first membership is selected.
 - Optional `ONECLICK_TEST_OTHER_WORKSPACE_ID` for cross-tenant isolation testing.
 
 Then run:
