@@ -44,7 +44,7 @@ async function main(){
     let data:LegacyWorkspace;
     try{data=JSON.parse(await readFile(file,"utf8")) as LegacyWorkspace;}catch(error){
       if((error as NodeJS.ErrnoException).code==="ENOENT"){skipped++;continue;}
-      throw new Error(`Cannot read ${file}: ${String(error)}`);
+      throw new Error(`Cannot read ${file}: ${String(error)}`,{cause:error});
     }
     const business=await request(`/rest/v1/businesses?select=id&id=eq.${folder}&limit=1`);
     if(!Array.isArray(business)||!business.length){
