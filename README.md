@@ -1,3 +1,7 @@
+## Product source of truth
+
+The approved commercial and implementation baseline is [`docs/1CLICK_TUNISIA_LAUNCH_PLAN.md`](docs/1CLICK_TUNISIA_LAUNCH_PLAN.md). All code and AI coding agents must follow the repository [`AGENTS.md`](AGENTS.md) instructions. Do not introduce alternate pricing, quotas or financial assumptions.
+
 # React + TypeScript + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
