@@ -1,6 +1,6 @@
 # 1click — Tunisia Launch & Implementation Plan
 
-**Status:** product specification committed to the implementation branch; this document is not a claim that every integration is already live.  
+**Status:** implementation branch updated with researched Tunisia launch pricing; integrations are still being completed and validated.  
 **Business model:** hybrid SaaS + optional managed marketing service  
 **First market:** Tunisia  
 **Initial operating budget:** 2,000 TND  
@@ -39,7 +39,7 @@ All listed public tables had RLS enabled at the time of inspection. The five rec
 
 ### Production reconciliation findings (read-only, 8 December 2026)
 
-The live Supabase project currently reports plan IDs `starter`, `growth`, and `pro`, with stored monthly prices 19, 49, and 99 TND. The inspected GitHub admin defaults instead use `basic`, `pro`, and `ultra` with prices unset. These are not the same identifiers or commercial configuration. Do not rename, delete, overwrite, or seed plans automatically. Before billing work, explicitly map the existing live subscriptions and entitlements to the intended Basic/Pro/Ultra offer, preserving all existing customer references.
+The live Supabase project currently reports plan IDs `starter`, `growth`, and `pro`, with stored monthly prices 19, 49, and 99 TND. The corrected mapping preserves these IDs: `starter` = Basic (49 DT), `growth` = Pro (99 DT), and `pro` = Ultra (199 DT). The live subscriptions table was read and contained no rows at the time of the audit. The admin defaults and reviewed migration are being aligned to this mapping; do not introduce new plan IDs.
 
 There is also a migration-history discrepancy: Supabase reports a tenant-storage migration version `20261201214138`, while the checked Git branch contains a similarly named migration file `20261201220000_create_tenant_workspace_storage.sql`. Reconcile the migration ledger and repository history before applying any further migration. Do not resolve this by resetting or replaying production migrations.
 
@@ -64,36 +64,54 @@ The important implementation gap is that `server/store.ts` still persists worksp
 
 All agents share one workspace context: business profile, brand guidelines, approved strategy, customer restrictions, prior work, usage limits, and approvals. The CMO orchestrates the work; the Auditor checks it before it is presented as ready.
 
-## 4. Tunisia launch plans and limits
+## 4. Corrected Tunisia-first pricing
 
-Prices below are proposed launch prices in TND, before applicable taxes. Confirm tax and invoicing treatment with a Tunisian accountant before public sale.
+**Commercial decision:** retire the old 249 / 499 / 899 DT software-subscription proposal. Those prices were too close to done-for-you agency packages for a self-service AI SaaS product. 1click launches with accessible software-only subscriptions and sells human delivery separately.
 
-| Plan | Monthly price | Initial included limits |
-|---|---:|---|
-| Basic | 249 DT | 1 workspace, 1 social channel, 12 posts, 10 AI-generated video seconds, captions, images, calendar, basic report |
-| Pro | 499 DT | 1 workspace, 2 social channels, 20 posts, 24 AI-generated video seconds, competitor research, brand consistency, campaign planning, detailed report |
-| Ultra | 899 DT | 1 workspace, 3 social channels, 30 posts, 48 AI-generated video seconds, SEO, advanced analytics, priority generation, campaign drafts |
+Market references checked 8 December 2026:
+- NUQYAN publicly lists managed social packages at 249 / 349 / 599 DT per month, including content creation and Reels.
+- web6.tn lists managed social services at 350 / 650 / 1,200 DT per month.
+- TunAffaires lists managed community management from 900 DT/month; Anchor Agency lists agency retainers from 2,500 DT/month.
+- These are service prices, not direct SaaS competitors. They demonstrate why 1click must distinguish self-service software from human-managed work.
 
-These are product quotas, not unlimited use. Video seconds count only when successful output is returned. Failed jobs release reservations. Short generated clips can be combined with customer footage, still images, transitions, captions and voiceover to produce longer edits.
+### Self-service subscriptions
 
-### Optional managed services
+| Display plan | Preserved database ID | Monthly | Annual (2 months free) | Monthly allowance |
+|---|---|---:|---:|---|
+| Basic | `starter` | **49 DT** | **490 DT** | 20 AI missions, 150 chat messages, 20 standard images, 10 economy video seconds, 8 content drafts, 1 social account, 1 GB asset storage |
+| Pro | `growth` | **99 DT** | **990 DT** | 60 AI missions, 600 chat messages, 60 standard images, 30 economy video seconds, 20 content drafts, 2 social accounts, 5 GB storage |
+| Ultra | `pro` | **199 DT** | **1,990 DT** | 150 AI missions, 1,800 chat messages, 120 standard images, 60 economy video seconds, 40 content drafts, 4 social accounts, 20 GB storage |
 
-- Assisted onboarding and brand setup: 149 DT one-time.
-- Monthly human review and content refinement: +199 DT/month.
-- Managed campaign preparation and optimisation: +299 DT/month.
-- Custom brand identity: from 399 DT.
+All three plans can use the eight specialist agents; usage limits vary by tier. A mission is an orchestrated unit of work, so image/video generations are metered separately and mission counts cannot bypass media quotas. Social account counts mean connected accounts, not automatic permission to publish.
 
-Keep managed-service capacity limited until actual human delivery hours and margins are measured.
+Prices are launch hypotheses to validate with the first 10–20 paid customers, not proven willingness-to-pay data. Show prices in TND. Confirm tax treatment with the accountant before public checkout. Never advertise unlimited AI.
 
-### Additional credits (proposed, not yet enabled)
+### Model and quota rules
 
-- 10 additional standard images: 15 DT.
-- 1 additional standard 10-second video: 15 DT.
-- 5 additional standard videos: 65 DT.
-- Premium generation: quote from the selected model's current price and margin rules.
-- Additional brand workspace: 49–99 DT/month.
+- Included video uses the economy model tier only. Premium video models are separately priced add-ons and always require the customer to see and confirm the price first.
+- Image allowances count successful outputs. Failed jobs release reservations.
+- Regeneration and variations count as new outputs; no unlimited retry loops.
+- All eight agents are available in each tier; higher tiers provide more missions, assets, connected accounts and storage.
+- A content draft is not a published post. Publishing, scheduling, connected account actions and ad spend remain behind explicit approval and supported integrations.
 
-Never enable these prices in checkout until actual provider costs, taxes, retries and payment fees are measured.
+### Managed services (separate human-delivery products)
+
+These are optional service contracts, not features silently included in software subscriptions:
+- **Managed Start — 349 DT/month:** monthly strategy check-in, up to 8 reviewed content pieces, calendar preparation and one revision round.
+- **Managed Growth — 699 DT/month:** up to 12 reviewed content pieces, up to 2 short-form edits from customer-supplied footage/assets, calendar preparation and monthly results review.
+- **Managed Partner — from 1,290 DT/month:** scoped human-managed production and campaign operations, with workload and deliverables defined in a signed quote.
+- **Brand onboarding — 99 DT one-time:** business profile, brand voice and initial content pillars.
+- Ad platform budget, influencer fees, photography, filming and third-party purchases are always separate and paid by the customer.
+
+Do not sell managed packages until staffing and delivery capacity are assigned. Human review time must be measured and deducted from service margin.
+
+### Optional generation top-ups (do not activate until metering + checkout are live)
+
+- Standard image bundle: 20 images for 10 DT.
+- Economy video bundle: 10 seconds for 5 DT.
+- Premium model jobs: dynamically priced from current provider price, FX rate, estimated retries and target margin; require confirmation before execution.
+
+These are initial test prices only. Store actual provider cost for every job. Never hardcode model prices as permanent truths.
 
 ## 5. AI provider strategy
 
@@ -167,24 +185,34 @@ Illustrative cost allocation:
 
 These are planning caps, not measured invoices. Measure real usage in the pilot and revise plan quotas before scaling.
 
-## 7. Financial scenarios (not forecasts)
+## 7. Revised unit economics and break-even scenarios
 
-Contribution before payment fees, applicable taxes, salaries, acquisition, administration and other fixed costs:
+These are cost ceilings for planning, not measured production invoices. They include model usage, infrastructure allocation and a retry/operations reserve. The application must replace assumptions with actual provider usage records.
 
-| Plan | Price | Direct-cost target | Contribution |
+| Plan | Monthly price | Direct-cost ceiling | Contribution before payment/tax/fixed costs |
 |---|---:|---:|---:|
-| Basic | 249 DT | 35 DT | 214 DT |
-| Pro | 499 DT | 70 DT | 429 DT |
-| Ultra | 899 DT | 140 DT | 759 DT |
+| Basic | 49 DT | 12 DT | 37 DT |
+| Pro | 99 DT | 25 DT | 74 DT |
+| Ultra | 199 DT | 50 DT | 149 DT |
 
-Illustrative 20-customer mix: 6 Basic, 10 Pro, 4 Ultra.
-- Monthly subscription revenue: 10,080 DT.
-- Estimated direct costs: 1,470 DT.
-- Contribution before other expenses: 8,610 DT.
+At these ceilings, direct-cost gross margins are approximately 76%, 75% and 75%. If measured costs exceed a plan ceiling, reduce allowances or increase price; do not hide overages.
 
-Illustrative mix of 3 Basic, 5 Pro and 2 Ultra customers: 5,040 DT monthly subscription revenue before tax and deductions.
+Illustrative mixes:
+- 10 customers (4 Basic, 4 Pro, 2 Ultra): 1,188 DT MRR; 248 DT direct-cost ceiling; 940 DT contribution.
+- 20 customers (8 Basic, 8 Pro, 4 Ultra): 2,376 DT MRR; 496 DT direct-cost ceiling; 1,880 DT contribution.
+- 50 customers (20 Basic, 20 Pro, 10 Ultra): 5,940 DT MRR; 1,240 DT direct-cost ceiling; 4,700 DT contribution.
 
-A separate planning scenario assumes 600 DT/month fixed cash expenses (excluding founder salary and human managed-service delivery). Do not treat the resulting operating contribution as net profit or a hiring/spending commitment. Track retention, actual provider invoices, support hours, payment fees and customer acquisition before using forecasts.
+These are scenarios, not forecasts or net profit. They exclude payment fees, taxes, founder compensation, support, acquisition, refunds, chargebacks, managed-service labour and other fixed costs.
+
+Konnect's public pricing lists 1.3% for Tunisian cards/e-Dinar, 2.9% for international cards and 2 DT per bank transfer; verify merchant terms. Confirm recurring tokenised billing before promising automatic renewal.
+
+### Pricing validation gates
+
+- Interview at least 15 Tunisian business owners across cafés/restaurants, salons, retail and tourism.
+- Offer paid pilots at the published price, not only free trials.
+- Track conversion by tier, churn, support hours, successful generations and actual provider costs.
+- Keep prices stable for the first 10 paying customers unless real data shows a margin or conversion problem.
+- Review after 30 days; change prices only with an explicit product decision and update website, admin entitlements and Supabase catalog together.
 
 ## 8. Initial 2,000 DT operating budget
 
