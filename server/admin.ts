@@ -4,10 +4,10 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as store from "./store";
 
-type Plan = { id: string; name: string; priceTnd: number | null; billing: "monthly" | "annual"; active: boolean; limits: Record<string, number>; features: string[] };
+type Plan = { id: string; name: string; priceTnd: number | null; billing: "monthly" | "annual"; active: boolean; limits: Record<string, number>; costTargetTnd: number; features: string[] };
 type Provider = { id: string; name: string; endpoint: string; model: string; enabled: boolean; encryptedKey?: string; keyLast4?: string };
 type AgentControl = { id: string; name: string; enabled: boolean; providerId: string; model: string; dailyBudgetTnd: number | null };
-type AdminState = { plans: Plan[]; providers: Provider[]; agents: AgentControl[]; audit: Array<{ id: string; action: string; detail: string; at: string }> };
+type AdminState = { planCatalogVersion?: number; plans: Plan[]; providers: Provider[]; agents: AgentControl[]; audit: Array<{ id: string; action: string; detail: string; at: string }> };
 
 const router = Router();
 const statePath = path.resolve("data", "admin-control.json");
@@ -21,9 +21,9 @@ const agentDefaults: AgentControl[] = [
 
 const defaults = (): AdminState => ({
   plans: [
-    { id:"starter", name:"Basic", priceTnd:49, billing:"monthly", active:true, limits:{ missions:20, chatMessages:150, imageGenerations:20, videoSeconds:10, socialAccounts:1, scheduledPosts:8, storageGb:1 }, features:["All eight AI specialists with starter usage","8 monthly content drafts","20 standard image generations","10 economy video seconds","1 brand workspace","1 connected social account","Monthly performance report"] },
-    { id:"growth", name:"Pro", priceTnd:99, billing:"monthly", active:true, limits:{ missions:60, chatMessages:600, imageGenerations:60, videoSeconds:30, socialAccounts:2, scheduledPosts:20, storageGb:5 }, features:["Everything in Basic","20 monthly content drafts","60 standard image generations","30 economy video seconds","2 connected social accounts","Competitor research and campaign planning","Advanced monthly reports"] },
-    { id:"pro", name:"Ultra", priceTnd:199, billing:"monthly", active:true, limits:{ missions:150, chatMessages:1800, imageGenerations:120, videoSeconds:60, socialAccounts:4, scheduledPosts:40, storageGb:20 }, features:["Everything in Pro","40 monthly content drafts","120 standard image generations","60 economy video seconds","4 connected social accounts","Priority queue and advanced analytics","Premium models available as separately priced add-ons"] },
+    { id:"starter", name:"Basic", priceTnd:249, billing:"monthly", active:true, costTargetTnd:35, limits:{ workspaces:1, socialChannels:1, posts:12, videoSeconds:10 }, features:["1 business workspace","1 social channel","12 posts per month","10 successful AI-generated video seconds","Captions, hashtags and images","Monthly content calendar and basic report","All eight AI agents with Basic limits"] },
+    { id:"growth", name:"Pro", priceTnd:499, billing:"monthly", active:true, costTargetTnd:70, limits:{ workspaces:1, socialChannels:2, posts:20, videoSeconds:24 }, features:["1 business workspace","2 social channels","20 posts per month","24 successful AI-generated video seconds","Competitor research","Brand consistency and campaign planning","Detailed monthly report","All eight AI agents with Pro limits"] },
+    { id:"pro", name:"Ultra", priceTnd:899, billing:"monthly", active:true, costTargetTnd:140, limits:{ workspaces:1, socialChannels:3, posts:30, videoSeconds:48 }, features:["1 business workspace","3 social channels","30 posts per month","48 successful AI-generated video seconds","SEO and content planning","Advanced analytics and campaign drafts","Priority generation","All eight AI agents with Ultra limits"] },
   ],
   providers: [{ id:"default", name:"Current server provider", endpoint:"", model:"auto:fast", enabled:true }],
   agents: agentDefaults,
@@ -44,11 +44,16 @@ async function loadState(): Promise<AdminState> {
       if (targetId === "growth") return savedPlans.find(p => p.id === "growth" || (p.id === "pro" && p.name === "Pro"));
       return savedPlans.find(p => p.id === "ultra" || (p.id === "pro" && p.name === "Ultra"));
     };
-    const plans = base.plans.map(target => ({
-      ...target,
-      active: findSaved(target.id)?.active ?? target.active,
-    }));
-    state = { ...base, ...saved, plans };
+    const hasCurrentCatalog = saved.planCatalogVersion === 2
+      && savedPlans.length === 3
+      && base.plans.every(target => savedPlans.some(p => p.id === target.id));
+    const plans = base.plans.map(target => {
+      const savedPlan = findSaved(target.id);
+      return hasCurrentCatalog && savedPlan
+        ? { ...target, ...savedPlan, id: target.id, name: target.name }
+        : { ...target, active: savedPlan?.active ?? target.active };
+    });
+    state = { ...base, ...saved, planCatalogVersion: 2, plans };
     await saveState();
   }
   catch (error) {
@@ -176,7 +181,7 @@ router.put("/plans",async (req,res)=>{
       return res.status(400).json({error:"Invalid plan configuration."});
     for (const v of Object.values(p.limits||{})) if (!Number.isInteger(v)||v<0) return res.status(400).json({error:"Plan limits must be non-negative integers."});
   }
-  const s=await loadState(); s.plans=plans; await saveState(); await audit("plans.updated","Subscription plan configuration updated");
+  const s=await loadState(); s.planCatalogVersion=2; s.plans=plans; await saveState(); await audit("plans.updated","Subscription plan configuration updated");
   res.json({success:true,plans:s.plans});
 });
 router.get("/providers",async (_req,res)=>res.json({providers:(await loadState()).providers.map(publicProvider)}));
