@@ -77,7 +77,7 @@ export async function generateAndSaveCreative(
 ): Promise<GeneratedAsset> {
   const job=await reserveAiJob({jobType:"image",provider:"openai-compatible",model:"auto",requestPayload:{category,size}});
   if(job?.status==="succeeded")return {...(job.resultPayload.asset as GeneratedAsset)};
-  if(job&&job.status!=="queued")throw new Error(`This image request already has a job in state: ${job.status}.`);
+  if(job&&!job.claimed)throw new Error(`This image request already has a job in state: ${job.status}.`);
   const jobId=job?.id||null;
   try{
     const result = await ai.images.generate({
