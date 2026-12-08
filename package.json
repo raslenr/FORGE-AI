@@ -12,7 +12,8 @@
     "dev:server": "tsx watch server/index.ts",
     "start": "tsx server/index.ts",
     "dev:clean": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-windows.ps1",
-    "migrate:workspace-json": "tsx scripts/migrate-local-workspaces-to-supabase.ts"
+    "migrate:workspace-json": "tsx scripts/migrate-local-workspaces-to-supabase.ts",
+    "test:supabase": "tsx scripts/test-supabase-workspace.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",
