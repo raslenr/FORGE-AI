@@ -347,10 +347,10 @@ export async function requireWorkspace(
 
     try {
       const memberships = (await supabase(
-        `/rest/v1/business_memberships?select=business_id&user_id=eq.${encodeURIComponent(req.authUser!.id)}&business_id=eq.${workspaceId}`,
+        `/rest/v1/business_memberships?select=business_id,role&user_id=eq.${encodeURIComponent(req.authUser!.id)}&business_id=eq.${workspaceId}`,
         { method: "GET" },
         req.accessToken,
-      )) as unknown as Array<{ business_id: string }>;
+      )) as unknown as Array<{ business_id: string; role: string }>;
 
       if (
         !Array.isArray(memberships) ||
@@ -363,7 +363,31 @@ export async function requireWorkspace(
         });
       }
 
-      return runWithWorkspace(workspaceId, next);
+      const membership = memberships.find((item) => item.business_id === workspaceId);
+      if (!membership) {
+        return res.status(403).json({
+          error: "You do not have access to this workspace.",
+        });
+      }
+
+      const businessRows = (await supabase(
+        `/rest/v1/businesses?select=id,status&id=eq.${encodeURIComponent(workspaceId)}&limit=1`,
+        { method: "GET" },
+        req.accessToken,
+      )) as unknown as Array<{ id: string; status: string }>;
+      const business = businessRows[0];
+      if (!business || business.status !== "active") {
+        return res.status(403).json({
+          error: business?.status === "suspended"
+            ? "This workspace has been suspended. Contact 1click support."
+            : "This workspace is not active.",
+        });
+      }
+
+      return runWithWorkspace(workspaceId, next, {
+        accessToken: req.accessToken!,
+        role: membership.role,
+      });
     } catch (error) {
       return sendError(res, error);
     }
