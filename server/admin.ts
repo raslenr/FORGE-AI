@@ -1,9 +1,10 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
-import { createHmac, randomBytes, timingSafeEqual, createCipheriv, createHash } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual, createCipheriv, createDecipheriv, createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import OpenAI from "openai";
 import * as store from "./store";
+import { createAdminPlatformRouter } from "./admin-platform";
 
 export type AIProviderConfig = { apiKey: string; baseURL: string; model: string; providerId: string; providerName: string };
 
@@ -189,15 +190,20 @@ router.get("/auth/me",(req,res) => {
   return res.json({authenticated:true,email:process.env.ADMIN_EMAIL});
 });
 router.use(requireAdmin);
+router.use(createAdminPlatformRouter(audit));
 router.get("/overview", async (_req,res) => {
   const s=await loadState();
-  const [missions,content,reports]=await Promise.all([store.list("missions"),store.list("content"),store.list("reports")]);
+  const [missions,content,reports,aiRuntime]=await Promise.all([
+    store.list("missions"),store.list("content"),store.list("reports"),
+    getAIProviderConfig("cmo"),
+  ]);
+  const supabaseConfigured=Boolean(process.env.SUPABASE_URL && (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY));
   res.json({
-    platform:{ status:"operational", aiConfigured:Boolean(await getAIProviderConfig()), agents:s.agents.filter(a=>a.enabled).length, totalAgents:s.agents.length },
+    platform:{ status:"operational", aiConfigured:Boolean(aiRuntime?.apiKey && aiRuntime.baseURL), agents:s.agents.filter(a=>a.enabled).length, totalAgents:s.agents.length },
     workspace:{ missions:missions.length, contentAssets:content.length, reports:reports.length },
-    customers:{ value:null, status:"not_connected", note:"Multi-tenant customer identity is not implemented yet." },
-    billing:{ mrrTnd:null, revenueTnd:null, paidSubscriptions:null, status:"not_connected", note:"No payment provider or subscription ledger is connected. No revenue is fabricated." },
-    infrastructure:{ status:"prototype_storage", note:"Workspace records are isolated by authenticated business ID in local JSON prototype storage; use shared durable storage before production scaling." },
+    customers:{ value:null, status:supabaseConfigured?"connected":"not_connected", note:supabaseConfigured?"Customer identity and business workspaces are backed by Supabase.":"Supabase server access is not configured for admin reporting." },
+    billing:{ mrrTnd:null, revenueTnd:null, paidSubscriptions:null, status:supabaseConfigured?"ledger_connected_payment_provider_pending":"not_connected", note:"Subscription, payment and invoice ledgers exist; checkout and verified provider webhooks are not enabled." },
+    infrastructure:{ status:supabaseConfigured?"supabase_tenant_storage":"not_connected", note:supabaseConfigured?"Authenticated workspace records are stored in Supabase and scoped by business membership and RLS.":"Configure Supabase server access before production operation." },
     updatedAt:new Date().toISOString()
   });
 });

@@ -20,27 +20,24 @@ Write-Host "ADMIN_ENCRYPTION_SECRET=$encryptionSecret"
 
 Keep both values in a password manager. Losing or rotating the encryption secret makes previously stored provider credentials unusable; rotate credentials after changing it.
 
-Start the project with `pnpm run dev`, then open `http://localhost:5173/admin/`. Production must use HTTPS. The login cookie is HttpOnly and SameSite=Strict; failed logins are throttled after eight attempts per client address.
+Start the project with `pnpm run dev`, then open `http://localhost:3000/admin/`. Production must use HTTPS. The login cookie is HttpOnly and SameSite=Strict; failed logins are throttled after eight attempts per client address.
 
 ## Implemented in this branch
 
 - Dedicated responsive admin application at `/admin/`.
-- Owner login and protected `/api/admin/*` endpoints.
-- Basic, Pro and Ultra plan configuration (prices intentionally unset).
-- Provider metadata and API key storage encrypted at rest; key material is never returned to the browser.
-- Eight-agent enablement, provider/model preferences and daily budget configuration.
-- Admin audit events.
-- Overview metrics sourced from the existing local workspace, with unavailable commercial metrics shown as unavailable rather than fabricated.
+- Single owner login with protected `/api/admin/*` routes, HttpOnly SameSite=Strict cookie and login throttling.
+- Live Supabase customer/workspace directory, memberships, subscription status and workspace suspension.
+- Basic, Pro and Ultra plan configuration backed by the existing `subscription_plans` table.
+- Live finance views for payments, invoices, subscriptions, expenses and AI usage records.
+- Operations views for AI jobs, approvals, publishing jobs and generated asset metadata.
+- Analytics based on recent recorded database events; samples are labelled and not presented as lifetime totals.
+- Server-side platform settings for maintenance mode and supported feature flags.
+- Encrypted provider credential storage, with selected provider/model routing used by the mission runtime.
+- Agent enablement is enforced during mission execution; disabled optional specialists are skipped.
+- Platform admin data endpoints use the Supabase secret key only on the server.
 
-## Not yet production-ready
+## Current boundaries
 
-This branch is an admin foundation, not a finished global SaaS billing system.
+See [admin-command-center-status.md](./admin-command-center-status.md) for the detailed implementation matrix and remaining work.
 
-- Customer identity and multi-tenant data isolation are not implemented.
-- Checkout, payment processing, subscription lifecycle, invoices, refunds and payment webhooks are not implemented.
-- Saved provider settings are not yet connected to the existing mission/creative runtime router.
-- Saved agent enablement/model/budget settings are not yet enforced by mission execution.
-- Customer count, MRR, revenue and profit are deliberately not invented.
-- The current product store is local JSON. It is not appropriate for multi-instance deployment or one million users.
-
-Before taking customer payments, implement a production database (for example PostgreSQL), tenant-scoped authorization and migrations, a payment provider with verified webhooks, an append-only billing ledger, provider routing and metering, queue-based background jobs, observability, backups, and load tests. Do not enable checkout before these controls are verified.
+Payment checkout, recurring billing, verified webhooks, reconciliation and real refunds are not enabled. Publishing and advertising spend are not enabled. Support ticketing, atomic quota/budget enforcement, shared durable provider-secret storage, multi-admin roles/MFA, durable admin audit storage, and one-million-user load testing remain unfinished. Do not treat the current admin panel as production-ready until these are implemented and tested.

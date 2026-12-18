@@ -8,6 +8,7 @@ import { generateAndSaveCreative, type GeneratedAsset } from "./creative";
 import * as store from "./store";
 import adminRouter, { getAIProviderConfig } from "./admin";
 import accountRouter, { requireWorkspace } from "./auth";
+import { getPlatformControls } from "./admin-platform";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -15,7 +16,31 @@ const PORT = Number(process.env.PORT || 3001);
 app.use(cors({ origin: ["http://localhost:3000", "http://127.0.0.1:3000"] }));
 app.use(express.json({ limit: "1mb" }));
 app.use("/api/admin", adminRouter);
-app.use("/api/account", accountRouter);
+app.use("/api/account", async (req, res, next) => {
+  if (req.path === "/signup") {
+    const controls = await getPlatformControls();
+    if (!controls.featureFlags.customer_signup) {
+      return res.status(503).json({ error: "New customer registration is temporarily disabled." });
+    }
+  }
+  return next();
+}, accountRouter);
+
+app.use("/api", async (req, res, next) => {
+  if (req.originalUrl.startsWith("/api/account") || req.originalUrl.startsWith("/api/admin") || req.originalUrl.startsWith("/api/health")) return next();
+  try {
+    const controls = await getPlatformControls();
+    if (controls.maintenanceMode) {
+      return res.status(503).json({ error: "1click is temporarily in maintenance mode. Please try again soon." });
+    }
+    if (!controls.featureFlags.ai_generation && (req.path.startsWith("/content/generate") || req.path.startsWith("/missions") || req.path.startsWith("/test-ai"))) {
+      return res.status(503).json({ error: "AI generation is temporarily disabled by platform maintenance settings." });
+    }
+  } catch {
+    // Fail open for platform settings availability; customer data remains protected by workspace auth and RLS.
+  }
+  return next();
+});
 
 app.use("/api", (req, res, next) => {
   if (req.originalUrl.startsWith("/api/account") || req.originalUrl.startsWith("/api/admin") || req.originalUrl.startsWith("/api/health")) return next();
@@ -594,7 +619,7 @@ Give at most 3 simple measures the owner can understand (for example: enquiries,
 Ask for no more than 3 essential inputs or decisions. Put the single most important one first. Do not ask for information already supplied. If no action is needed from the owner yet, say so.
 
 ## 8. Important limits
-In 2–4 short bullets, disclose anything that materially affects the plan: missing information, unverified assumptions, or actions not performed. Do not add a long risk register.
+In 2ÔÇô4 short bullets, disclose anything that materially affects the plan: missing information, unverified assumptions, or actions not performed. Do not add a long risk register.
 
 STRICT BUSINESS RULES:
 - Use only facts in the business context and actual department deliverables. Never invent products, services, facilities, prices, offers, competitors, customer data, research, platform access, analytics or past results.

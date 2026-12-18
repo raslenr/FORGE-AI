@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path.TrimEnd("\")
-$ports = @(5173, 3001)
+$ports = @(3000, 3001)
 $blocked = @()
 
 Write-Host "`n1click development startup" -ForegroundColor Cyan

@@ -370,6 +370,20 @@ export async function requireWorkspace(
         });
       }
 
+      const businessRows = (await supabase(
+        `/rest/v1/businesses?select=id,status&id=eq.${encodeURIComponent(workspaceId)}&limit=1`,
+        { method: "GET" },
+        req.accessToken,
+      )) as unknown as Array<{ id: string; status: string }>;
+      const business = businessRows[0];
+      if (!business || business.status !== "active") {
+        return res.status(403).json({
+          error: business?.status === "suspended"
+            ? "This workspace has been suspended. Contact 1click support."
+            : "This workspace is not active.",
+        });
+      }
+
       return runWithWorkspace(workspaceId, next, {
         accessToken: req.accessToken!,
         role: membership.role,

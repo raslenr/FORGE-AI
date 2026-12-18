@@ -6,7 +6,8 @@ import {
   MessageSquare, Plus, Rocket, Settings, ShieldCheck, Sparkles, LogOut,
   Target, Trash2, WandSparkles, X,
 } from "lucide-react";
-import "./App.css";
+import "./App.css";
+import "./premium-theme.css";
 import { authHeaders, clearSession } from "./auth-session";
 
 type RecordItem = Record<string, unknown> & { id: string };
@@ -398,7 +399,7 @@ function App() {
     <div className="forge-shell">
       <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
         <div className="brand-lockup">
-          <div className="brand-symbol">F</div>
+          <div className="brand-symbol" aria-label="1click logo">1</div>
           <div className="brand-name">1click<small>MARKETING INTELLIGENCE</small></div>
           <button className="mobile-close icon-button" onClick={() => setMobileMenu(false)} aria-label="Close menu"><X size={19} /></button>
         </div>
@@ -673,6 +674,8 @@ function SettingsModule({ language, setLanguage, notify }: { language: keyof typ
 }
 
 export default App;
+
+
 
 
 
